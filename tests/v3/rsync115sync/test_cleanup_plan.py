@@ -72,6 +72,30 @@ def test_root_sidecars_wait_for_all_subtree_videos():
     assert by_dir["Season 01"] == ["Season 01/E01.mkv"]
 
 
+def test_root_sidecars_wait_for_blocked_subtree_video():
+    dirs = {"": ["poster.jpg"], "Season 01": ["Season 01/E01.mkv"]}
+    res = _plan(dirs, strm={"Season 01/E01.mkv"}, blocked={"Season 01/E01.mkv"})
+    assert res["plans"] == []
+    assert res["skipped"][""] == "blocked_key"
+    assert res["skipped"]["Season 01"] == "blocked_key"
+
+
+def test_root_sidecars_wait_for_unstable_subtree_video():
+    dirs = {"": ["poster.jpg"], "Season 01": ["Season 01/E01.mkv"]}
+    res = _plan(dirs, strm={"Season 01/E01.mkv"},
+                stable={"Season 01/E01.mkv": 9999.0})
+    assert res["plans"] == []
+    assert res["skipped"][""] == "unstable"
+
+
+def test_root_sidecars_wait_for_unsafe_subtree_file():
+    dirs = {"": ["poster.jpg"], "Season 01": ["Season 01/E01.mkv"]}
+    res = _plan(dirs, strm={"Season 01/E01.mkv"},
+                unsafe={"Season 01/E01.mkv"})
+    assert res["plans"] == []
+    assert res["skipped"][""] == "unsafe_path"
+
+
 def test_directory_without_any_video_never_cleaned():
     dirs = {"空目录": ["空目录/readme.txt"]}
     res = _plan(dirs)
@@ -119,4 +143,3 @@ def test_cleanup_disabled_or_missing_strm_dir_returns_empty_plan():
         key_blocked=lambda _: False, is_ignored=lambda _: False,
     )
     assert res == {"plans": [], "skipped": {}}
-

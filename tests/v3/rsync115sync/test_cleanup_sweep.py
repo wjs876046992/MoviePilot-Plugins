@@ -210,3 +210,94 @@ def test_scheduled_sync_runs_cleanup_even_when_strm_lists_empty(tmp_path):
 
     assert "cleanup" in calls
     assert calls.index("cleanup") < calls.index("sync")
+
+def test_cleanup_skips_when_watch_key_present(tmp_path):
+    root = str(tmp_path)
+    plugin, src, _dest, strm = _plugin(root)
+    _write(src, "TV/E01.mkv")
+    _strm(strm, "TV/E01.mkv")
+    plugin._strm_watch = {"电视剧:TV/E01.mkv": time.time()}
+    res = plugin._cleanup_verified_sources(now_ts=time.time() + 7200)
+    assert res["deleted"] == 0
+    assert os.path.exists(os.path.join(src, "TV/E01.mkv"))
+
+
+def test_cleanup_skips_when_retry_handoff_active(tmp_path):
+    root = str(tmp_path)
+    plugin, src, _dest, strm = _plugin(root)
+    _write(src, "TV/E01.mkv")
+    _strm(strm, "TV/E01.mkv")
+    plugin._retry_handoff_active = True
+    res = plugin._cleanup_verified_sources(now_ts=time.time() + 7200)
+    assert res["deleted"] == 0
+    assert os.path.exists(os.path.join(src, "TV/E01.mkv"))
+
+
+def test_cleanup_skips_overlapping_dest_or_strm_roots(tmp_path):
+    for field in ("dest", "strm_dir"):
+        root = os.path.join(str(tmp_path), field)
+        plugin, src, dest, strm = _plugin(root)
+        _write(src, "TV/E01.mkv")
+        _strm(strm, "TV/E01.mkv")
+        plugin._sync_pairs[0][field] = os.path.join(src, field)
+        if field == "strm_dir":
+            plugin._sync_pairs[0]["strm_dir"] = src
+        res = plugin._cleanup_verified_sources(now_ts=time.time() + 7200)
+        assert res["deleted"] == 0
+        assert os.path.exists(os.path.join(src, "TV/E01.mkv"))
+
+
+def test_cleanup_skips_pair_with_overlapping_other_src(tmp_path):
+    root = str(tmp_path)
+    plugin, src, _dest, strm = _plugin(root)
+    nested = os.path.join(src, "nested")
+    plugin._sync_pairs.append({
+        "name": "嵌套", "src": nested, "dest": os.path.join(root, "dest2"),
+        "strm_dir": strm, "pan_dir": "", "all_ext": False,
+        "cleanup_source": True,
+    })
+    _write(src, "nested/TV/E01.mkv")
+    _strm(strm, "nested/TV/E01.mkv")
+    res = plugin._cleanup_verified_sources(now_ts=time.time() + 7200)
+    assert res["deleted"] == 0
+    assert os.path.exists(os.path.join(src, "nested/TV/E01.mkv"))
+
+
+def test_cleanup_throttle_blocks_second_call(tmp_path):
+    root = str(tmp_path)
+    plugin, src, _dest, strm = _plugin(root)
+    _write(src, "TV/E01.mkv")
+    _strm(strm, "TV/E01.mkv")
+    now = time.time() + 7200
+    first = plugin._cleanup_verified_sources(now_ts=now)
+    assert first["deleted"] == 1
+    _write(src, "TV/E02.mkv")
+    _strm(strm, "TV/E02.mkv")
+    second = plugin._cleanup_verified_sources(now_ts=now + 60)
+    assert second["deleted"] == 0
+    assert os.path.exists(os.path.join(src, "TV/E02.mkv"))
+    third = plugin._cleanup_verified_sources(now_ts=now + 1900)
+    assert third["deleted"] == 1
+
+
+def test_scheduled_sync_continues_when_cleanup_raises(tmp_path):
+    root = str(tmp_path)
+    plugin, _src, _dest, _strm_dir = _plugin(root)
+    calls = []
+    plugin._strm_check = lambda: calls.append("strm")
+    def boom():
+        calls.append("cleanup")
+        raise RuntimeError("boom")
+    plugin._cleanup_verified_sources = boom
+    plugin._cd2_recover_failed_in_flight = lambda: calls.append("recover")
+    plugin._helper_health_check = lambda: calls.append("health")
+    plugin._has_ready_files = lambda: False
+    plugin._retryable_failed_keys = lambda: []
+    plugin._resume_backfill_if_pending = lambda: False
+    plugin._start_sync_thread = lambda **kw: calls.append("sync")
+    plugin._cd2_recover_last = time.time()
+
+    plugin._scheduled_sync()
+
+    assert "cleanup" in calls
+    assert "sync" in calls

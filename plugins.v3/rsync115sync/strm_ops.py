@@ -91,6 +91,18 @@ def _is_under_root(real_root: str, full_path: str) -> bool:
     except (OSError, ValueError):
         return False
 
+
+def _paths_overlap(path_a: str, path_b: str) -> bool:
+    """两个目录是否相同或互为祖先/后代（按 realpath 判断）。"""
+    if not path_a or not path_b:
+        return False
+    ra, rb = os.path.realpath(path_a), os.path.realpath(path_b)
+    try:
+        common = os.path.commonpath([ra, rb])
+    except ValueError:
+        return False
+    return common in (ra, rb)
+
 # ================= strm 交叉验证（由 __init__.py 原位搬入） =================
 
 
@@ -678,6 +690,9 @@ class StrmOpsMixin:
         if getattr(self, "_is_running", False):
             logger.debug("[Rsync115Sync] 确认后清理跳过：同步任务正在运行")
             return {"checked": 0, "deleted": 0, "skipped": 0}
+        if getattr(self, "_retry_handoff_active", False):
+            logger.debug("[Rsync115Sync] 确认后清理跳过：删旧重传删除窗口进行中")
+            return {"checked": 0, "deleted": 0, "skipped": 0}
 
         lock = getattr(self, "_lock", None)
         if lock is not None:
@@ -704,12 +719,24 @@ class StrmOpsMixin:
         backfill = set(getattr(self, "_backfill_queue", None) or [])
         failed = getattr(self, "_failed_files", None) or {}
         suspects = getattr(self, "_strm_suspects", None) or {}
+        watch = getattr(self, "_strm_watch", None) or {}
+        all_pairs = getattr(self, "_sync_pairs", None) or pairs
 
         for pair in pairs:
             pair_name = _pair_name(pair)
             src_root = _src_root(pair)
             strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
+            dest_root = (pair.get("dest") or "").strip().rstrip("/")
             if not src_root or not strm_dir or not os.path.isdir(src_root):
+                continue
+            if _paths_overlap(src_root, strm_dir) or _paths_overlap(src_root, dest_root):
+                logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理跳过："
+                               f"源目录与 dest/strm_dir 路径重叠")
+                continue
+            if any(other is not pair and _paths_overlap(src_root, _src_root(other))
+                   for other in all_pairs):
+                logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理跳过："
+                               f"源目录与其它映射的源目录重叠")
                 continue
             real_root = os.path.realpath(src_root)
             directories: Dict[str, List[str]] = {}
@@ -746,7 +773,8 @@ class StrmOpsMixin:
 
             def _key_blocked(rel: str) -> bool:
                 key = _key_of(rel)
-                return key in pending or key in backfill or key in failed or key in suspects
+                return (key in pending or key in backfill or key in failed
+                        or key in suspects or key in watch)
 
             def _is_ignored(rel: str) -> bool:
                 return bool(self._is_ignored(_key_of(rel)))
@@ -2334,7 +2362,12 @@ class StrmOpsMixin:
                     "message": f"未执行删旧重传（未删除任何文件）：{blocked_reason}\n"
                                f"条件满足后重新发起即可。"}
 
-        deleted, undeletable = self._delete_dest_files_for_retry(keys)
+        self._retry_handoff_active = True
+        try:
+            deleted, undeletable = self._delete_dest_files_for_retry(keys)
+        except Exception:
+            self._retry_handoff_active = False
+            raise
         # 细分不可处理原因，绝不把「本地源文件缺失」误报成「CD2 挂载未就绪」
         src_missing: List[str] = []
         mount_failed: List[str] = []
@@ -2359,6 +2392,7 @@ class StrmOpsMixin:
                     mount_failed.append(k)
 
         if not deleted:
+            self._retry_handoff_active = False
             # 一个都没删掉：按具体原因向用户如实回报
             reasons = []
             if src_missing:
@@ -2396,8 +2430,12 @@ class StrmOpsMixin:
         # ⚠️ channel_event 必须往下传：不传的话 `_execute_sync` 里所有反馈都会
         # 被 `_post_reply(channel_event=None, ...)` 静默丢弃，用户只看到发起时
         # 那一句话，之后毫无音讯（实测过的「似乎没有重传」）。
-        self._start_sync_thread(mode="retry", custom_files=deleted,
-                                channel_event=channel_event)
+        try:
+            self._start_sync_thread(mode="retry", custom_files=deleted,
+                                    channel_event=channel_event)
+        except Exception:
+            self._retry_handoff_active = False
+            raise
         logger.info(f"[Rsync115Sync] 🧹 删旧重传已启动{who}：清理 {len(deleted)} 个"
                     f"{f'，跳过 {len(undeletable)} 个' if undeletable else ''}")
         return {"success": True,

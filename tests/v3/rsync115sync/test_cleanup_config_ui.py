@@ -28,7 +28,9 @@ def test_pair_card_has_cleanup_checkbox_and_default_false():
 def test_pair_card_renders_four_cleanup_states():
     src = _config_vue()
     assert "关闭时不删除任何源文件。" in src
+    assert "v-else-if=\"!(pair.src || '').trim()\"" in src
     assert "未填写本地源目录，清理配置无效" in src
+    assert "v-else-if=\"!(pair.strm_dir || '').trim()\"" in src
     assert "未配置 strm 目录，清理不会生效。" in src
     assert "删除视频、字幕、nfo、图片等全部源文件" in src
     assert "跳过原因记录在插件日志" in src

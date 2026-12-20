@@ -523,6 +523,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         # 锁与运行时状态
         self._lock = threading.Lock()
         self._is_running: bool = False
+        self._retry_handoff_active: bool = False
         self._current_process: Optional[subprocess.Popen] = None
         # ---- 传输进度（看板显示用；见 progress.py 的模块说明）----
         #
@@ -4205,18 +4206,22 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
              ready/retry/backfill stop further pairs; force keeps auditing only.
         """
         if not shutil.which("rsync"):
+            self._retry_handoff_active = False
             self._post_reply(channel_event, "❌ 系统未安装 rsync 命令，请在终端执行: apt update && apt install -y rsync")
             return
 
         if not self._sync_pairs:
+            self._retry_handoff_active = False
             self._post_reply(channel_event, "❌ 未配置任何同步目录对，请先前往插件配置页面添加目录映射！")
             return
 
         if not self._lock.acquire(blocking=False):
+            self._retry_handoff_active = False
             self._post_reply(channel_event, "⚠️ 当前已有正在执行的同步任务，请勿重复发起。")
             return
 
         try:
+            self._retry_handoff_active = False
             self._is_running = True
             # v0.8.1（review R4）：「人工发起的 retry = 人工介入 = 清零预算」
             # 收口在**这一处**，而不是散在各入口。判定用 `mode == "retry"` +
