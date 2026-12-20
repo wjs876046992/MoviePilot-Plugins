@@ -256,7 +256,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     plugin_name = "115网盘同步助手"
     plugin_desc = "需依赖 CloudDrive2 (CD2) 将 115 网盘挂载到本地宿主机并映射至 MoviePilot 容器。专为 CD2 挂载 115 打造：支持入库 N 小时冷却后同步、双向对账审计、关键字查找入库重试与手机端交互指令。"
     plugin_icon = "mdi-cloud-sync"
-    plugin_version = "0.8.8"
+    plugin_version = "0.9.0"
     plugin_author = "HermanWu"
 
     # rsync 退出码语义见 constants.TOLERATED_EXIT_CODES（含逐码说明）
@@ -423,6 +423,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         self._strm_grace_minutes: int = 5              # 宽限期（分钟），可配置
         self._strm_check_enabled: bool = True          # 总开关（有 strm_dir 的映射才实际生效）
         self._strm_last_check: float = 0.0             # 上次巡检时间（节流）
+        self._cleanup_last_run: float = 0.0
         self._strm_notified: bool = False              # 疑似清单是否已推送过通知
         self._strm_last_notified_ts: float = 0.0       # 上次推送疑似异常通知/提醒的时间戳
         self._strm_suspect_remind_hours: int = self.DEFAULT_STRM_SUSPECT_REMIND_HOURS
@@ -3944,6 +3945,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             self._strm_check()
         except Exception as e:
             logger.warning(f"[Rsync115Sync] strm 交叉验证巡检异常（已忽略，不影响本轮同步）: {e}")
+
+        try:
+            self._cleanup_verified_sources()
+        except Exception as e:
+            logger.warning(f"[Rsync115Sync] 确认后清理巡检异常（已忽略，不影响本轮同步）: {e}")
 
         # CD2 在传回退（v0.8.2，TODO 10.5）：上一轮判失败、但此刻 CD2 显示仍在
         # 上传的条目，移回冷却队列稍后自动重传（rsync 刚写完时 CD2 可能还没扫到

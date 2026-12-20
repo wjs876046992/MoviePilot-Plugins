@@ -2,7 +2,7 @@
 
 > 使用说明见 [USAGE.md](./USAGE.md)，待办事项见 [TODO.md](./TODO.md)。
 >
-> 本文记录插件从 v0.0.4 到当前版本（**v0.8.5**）的设计决策、发现的问题与遗留风险。
+> 本文记录插件从 v0.0.4 到当前版本（**v0.9.0**）的设计决策、发现的问题与遗留风险。
 > 章节按**版本新→旧**排列（§4），便于回答「现在为什么是这样」；历史决策不删，
 > 只为后者保留「当时为什么那样选」。
 
@@ -5769,6 +5769,39 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 - `test_host_route_accepts_documented_payload_shapes` /
   `test_host_route_enqueues_every_path_in_the_list` —— 移除后
   重新钉住**唯一**入口的闭环，避免出现「删掉了通道 B、通道 A 也没验过」。
+
+---
+
+## 0.9.0 本地中转库确认后清理源文件
+
+### 问题
+
+`/downloads/TransferTo115/TV、Movies` 原先由 MoviePilot 以移动方式直接整理到
+`/CloudNAS/115/TV、Movies`。MoviePilot 把文件复制到 CD2 挂载点后即认为完成并删除源文件，
+而 CD2 真正上传到 115 仍可能失败并留下 `..` 临时残留。源文件已丢失，插件也不认识这条路径，
+既无法重传，也不会发出缺 strm 提醒。
+
+### 方案
+
+- MoviePilot 监听目录的整理目标改为本地中转库，整理方式保持「移动」；本地复制完成后
+  原始下载文件即可删除，不再长期占用下载盘。
+- 本插件把中转库作为普通同步源映射到 `/CloudNAS/115/TV、Movies`，复用现有冷却、台账、
+  对账、strm 观察、限流与删旧重传。
+- 每个映射新增 `cleanup_source` 开关（默认关闭）：只有开启且配置 `strm_dir` 的映射才清理。
+  清理以目录为粒度：目录内直接视频全部确认（或根目录整棵子树视频全部确认）后，删除该目录的
+  视频、字幕、nfo、图片等源文件并清理空子目录；`strm_dir` 只读，`dest` 与 `src` 根不删。
+- 安全护栏：缺 strm、忽略视频、文件 key 在冷却/补传/失败/疑似清单中、文件稳定性时间戳
+  `max(mtime, ctime)` 未过静默期、同步运行中、执行锁被占用、符号链接/越界路径时整目录跳过。
+- 清理扫描挂在 `_scheduled_sync` 的 `_strm_check` 之后，独立 30 分钟节流，不新增服务；
+  结果写入插件日志，不新增通知或看板入口。
+
+### 测试
+
+- `tests/v3/rsync115sync/test_cleanup_plan.py`：纯逻辑目录资格、缺 strm、忽略、队列/失败/
+  疑似阻断、稳定性、越界与开关判定。
+- `tests/v3/rsync115sync/test_cleanup_sweep.py`：真实临时目录删除、`dest`/`strm` 保持不变、
+  各种跳过状态、旧 mtime 新 ctime、符号链接、同步运行/锁占用与定时巡检调用链。
+- `tests/v3/rsync115sync/test_cleanup_config_ui.py`：配置页开关、四种状态文案、默认值与版本。
 
 ---
 

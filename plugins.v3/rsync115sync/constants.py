@@ -142,6 +142,9 @@ AUTO_RETRY_LIMIT_DEFAULT = 3
 # Minimum interval between strm cross-validation sweeps.
 STRM_CHECK_INTERVAL = 1800
 
+CLEANUP_SWEEP_INTERVAL = 1800
+CLEANUP_QUIET_SECS = 3600
+
 # 助手健康检查的复查间隔（秒）。与 STRM_CHECK_INTERVAL 同频即可 ——
 # 它问的是「现在还有没有东西在生成 .strm」，那不是秒级变化的状态。
 # 注意：该检查**只在状态发生变化时**才记日志/发通知，所以频率高一点也不会刷屏。

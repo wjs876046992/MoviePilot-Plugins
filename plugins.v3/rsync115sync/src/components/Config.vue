@@ -23,7 +23,7 @@
         <div>
           <v-card-title class="text-subtitle-1 font-weight-bold pa-0 d-flex align-center">
             115 网盘同步配置
-            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v0.8.8</v-chip>
+            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v0.9.0</v-chip>
           </v-card-title>
           <div class="header-subtitle text-caption text-medium-emphasis">设定 CD2 挂载目录映射、入库冷却缓冲策略与防假死参数</div>
         </div>
@@ -233,6 +233,10 @@
                 （推荐）；开启后该映射下的 nfo、图片等一律上传。开启后还有一个区别：
                 收到「推来单个文件」的通知时，同目录下的其它文件会一并入队（不递归子目录）——
                 否则「全都要上传」就变成了「只传被点到名的那一个」。</div>
+              <div class="mt-1"><b>确认成功后删除源文件</b>：可选，仅对本地中转库映射开启。
+                开启且配置了 strm 目录后，等该目录下所有视频的 <code>.strm</code> 都生成
+                （确认上传成功），自动删除中转目录里的视频、字幕、nfo、图片等源文件并清理空目录；
+                缺少 strm 目录时不会生效。云端目标文件与 strm 文件不会被删除。</div>
           </CollapsibleNote>
 
         <div v-if="config.sync_pairs.length" class="d-flex flex-column ga-3 mb-4">
@@ -274,6 +278,23 @@
               </v-col>
               <v-col cols="12">
                 <v-checkbox v-model="pair.all_ext" label="同步所有文件类型（含 nfo、图片等）" density="compact" hide-details color="primary"></v-checkbox>
+              </v-col>
+              <v-col cols="12">
+                <v-checkbox v-model="pair.cleanup_source" label="确认成功后删除源文件（释放本地空间）" density="compact" hide-details color="primary"></v-checkbox>
+                <div v-if="!pair.cleanup_source" class="text-caption text-medium-emphasis mt-1">
+                  关闭时不删除任何源文件。
+                </div>
+                <div v-else-if="!(pair.src || '').trim()" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>未填写本地源目录，清理配置无效，不会删除任何文件。</span>
+                </div>
+                <div v-else-if="!(pair.strm_dir || '').trim()" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>未配置 strm 目录，清理不会生效。</span>
+                </div>
+                <div v-else class="text-caption text-medium-emphasis mt-1">
+                  确认该目录下所有视频的 .strm 已生成后，删除视频、字幕、nfo、图片等全部源文件；跳过原因记录在插件日志。
+                </div>
               </v-col>
             </v-row>
           </div>
@@ -926,6 +947,7 @@ function addPair() {
     // 115 网盘侧的目录，供「先尝试生成 strm」拼参数用；与 strm_dir 是两棵独立的树
     pan_dir: '',
     all_ext: false,
+    cleanup_source: false,
   })
 }
 

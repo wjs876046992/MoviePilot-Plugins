@@ -51,11 +51,14 @@ def _is_hour_in_window(current_hour: int, start: int, end: int) -> bool:
     return current_hour >= start or current_hour <= end
 
 from . import cd2 as _cd2   # noqa: E402
+from . import cleanup as _cleanup   # noqa: E402
 from . import store as _store_mod   # noqa: E402
 from . import strm as _strm  # noqa: E402
 
 from .constants import (  # noqa: E402
     STRM_CHECK_INTERVAL as _STRM_CHECK_INTERVAL,
+    CLEANUP_SWEEP_INTERVAL as _CLEANUP_SWEEP_INTERVAL,
+    CLEANUP_QUIET_SECS as _CLEANUP_QUIET_SECS,
     HELPER_HEALTH_INTERVAL as _HELPER_HEALTH_INTERVAL,
     STRM_SCAN_LIMIT as STRM_SCAN_LIMIT,
     STRM_VIDEO_EXTENSIONS as STRM_VIDEO_EXTENSIONS,
@@ -75,9 +78,18 @@ from .paths import (  # noqa: E402
     excluded_dir_names as _excluded_dir_names,
     pair_name as _pair_name,
     rel_path_of_key as _rel_path_of_key,
+    src_root as _src_root,
     success_keys_after_audit as _success_keys_after_audit,
     valid_exts_of as _valid_exts_of,
 )
+
+
+def _is_under_root(real_root: str, full_path: str) -> bool:
+    """路径解析后是否仍位于映射源根内（不跟随越界符号链接）。"""
+    try:
+        return os.path.commonpath([real_root, os.path.realpath(full_path)]) == real_root
+    except (OSError, ValueError):
+        return False
 
 # ================= strm 交叉验证（由 __init__.py 原位搬入） =================
 
@@ -643,6 +655,162 @@ class StrmOpsMixin:
                 "cooling_pruned": len(cooling_pruned),
                 "cd2_in_flight": len(still_uploading),
                 "cd2_pruned": len(check_cd2_pruned)}
+
+    def _cleanup_verified_sources(self, now_ts: Optional[float] = None) -> Dict[str, Any]:
+        """
+        删除已确认上传成功的源文件与空目录（映射级开关）。
+
+        Delete source files whose directory is confirmed by existing .strm files.
+        Runs on the scheduled sweep with its own throttle; skips while a sync or
+        retry operation holds the execution lock. 只读 strm_dir，绝不触碰 dest。
+        """
+        now_ts = time.time() if now_ts is None else float(now_ts)
+        last_run = float(getattr(self, "_cleanup_last_run", 0.0) or 0.0)
+        if now_ts - last_run < _CLEANUP_SWEEP_INTERVAL:
+            return {"checked": 0, "deleted": 0, "skipped": 0}
+
+        pairs = [
+            p for p in (getattr(self, "_sync_pairs", None) or [])
+            if _cleanup.pair_cleanup_enabled(p)
+        ]
+        if not pairs:
+            return {"checked": 0, "deleted": 0, "skipped": 0}
+        if getattr(self, "_is_running", False):
+            logger.debug("[Rsync115Sync] 确认后清理跳过：同步任务正在运行")
+            return {"checked": 0, "deleted": 0, "skipped": 0}
+
+        lock = getattr(self, "_lock", None)
+        if lock is not None:
+            if not lock.acquire(blocking=False):
+                logger.debug("[Rsync115Sync] 确认后清理跳过：执行锁被占用")
+                return {"checked": 0, "deleted": 0, "skipped": 0}
+        self._cleanup_last_run = now_ts
+        try:
+            return self._cleanup_verified_sources_locked(pairs, now_ts)
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _cleanup_verified_sources_locked(self, pairs: List[Dict[str, Any]],
+                                         now_ts: float) -> Dict[str, Any]:
+        """执行清理扫描（已持有执行锁）。"""
+        total_deleted = 0
+        total_skipped = 0
+        total_checked = 0
+        video_exts = self._strm_video_exts()
+        excluded = _excluded_dir_names(
+            getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
+        pending = getattr(self, "_pending_queue", None) or {}
+        backfill = set(getattr(self, "_backfill_queue", None) or [])
+        failed = getattr(self, "_failed_files", None) or {}
+        suspects = getattr(self, "_strm_suspects", None) or {}
+
+        for pair in pairs:
+            pair_name = _pair_name(pair)
+            src_root = _src_root(pair)
+            strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
+            if not src_root or not strm_dir or not os.path.isdir(src_root):
+                continue
+            real_root = os.path.realpath(src_root)
+            directories: Dict[str, List[str]] = {}
+            unsafe: set = set()
+
+            for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
+                dirnames[:] = [
+                    d for d in dirnames
+                    if d not in excluded and not os.path.islink(os.path.join(dirpath, d))
+                ]
+                rel_dir = os.path.relpath(dirpath, src_root).replace(os.sep, "/")
+                if rel_dir == ".":
+                    rel_dir = ""
+                files: List[str] = []
+                for fn in filenames:
+                    full = os.path.join(dirpath, fn)
+                    rel = f"{rel_dir}/{fn}" if rel_dir else fn
+                    rel = rel.replace("\\", "/")
+                    files.append(rel)
+                    if os.path.islink(full) or not _is_under_root(real_root, full):
+                        unsafe.add(rel)
+                if files:
+                    directories[rel_dir] = files
+
+            if not directories:
+                continue
+
+            def _key_of(rel: str) -> str:
+                return f"{pair_name}:{rel}"
+
+            def _strm_exists(rel: str) -> bool:
+                expected = self._strm_expected_path(_key_of(rel))
+                return bool(expected) and os.path.exists(expected)
+
+            def _key_blocked(rel: str) -> bool:
+                key = _key_of(rel)
+                return key in pending or key in backfill or key in failed or key in suspects
+
+            def _is_ignored(rel: str) -> bool:
+                return bool(self._is_ignored(_key_of(rel)))
+
+            def _stable_ts(rel: str) -> float:
+                from . import _ingest_stamp as _stamp
+                try:
+                    return float(_stamp(os.path.join(src_root, rel)))
+                except OSError:
+                    return now_ts
+
+            plan = _cleanup.plan_cleanup(
+                directories,
+                video_exts=video_exts,
+                strm_exists=_strm_exists,
+                key_blocked=_key_blocked,
+                is_ignored=_is_ignored,
+                stable_ts=_stable_ts,
+                now_ts=now_ts,
+                quiet_secs=_CLEANUP_QUIET_SECS,
+                unsafe_paths=unsafe,
+            )
+            total_checked += sum(len(v) for v in directories.values())
+            deleted_here = 0
+            affected_dirs: set = set()
+            for entry in plan["plans"]:
+                for rel in entry["files"]:
+                    if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
+                        continue
+                    full = os.path.join(src_root, rel)
+                    if os.path.islink(full) or not _is_under_root(real_root, full):
+                        continue
+                    try:
+                        os.remove(full)
+                        deleted_here += 1
+                        parent = os.path.dirname(rel)
+                        while parent:
+                            affected_dirs.add(parent)
+                            parent = os.path.dirname(parent)
+                    except OSError as e:
+                        logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理删除失败: "
+                                       f"{rel}: {e}")
+            for rel_dir in sorted(affected_dirs, key=lambda p: p.count("/"), reverse=True):
+                full_dir = os.path.join(src_root, rel_dir)
+                try:
+                    if not os.path.islink(full_dir) and not os.listdir(full_dir):
+                        os.rmdir(full_dir)
+                except OSError:
+                    pass
+            total_deleted += deleted_here
+            total_skipped += len(plan["skipped"])
+            if deleted_here or plan["skipped"]:
+                reasons = {}
+                for reason in plan["skipped"].values():
+                    reasons[reason] = reasons.get(reason, 0) + 1
+                detail = "，".join(f"{k}:{v}" for k, v in sorted(reasons.items()))
+                logger.info(
+                    f"[Rsync115Sync] [{pair_name}] 🧹 确认后清理：删除 {deleted_here} 个源文件"
+                    f"，跳过 {len(plan['skipped'])} 个目录"
+                    f"{f'（{detail}）' if detail else ''}"
+                )
+
+        return {"checked": total_checked, "deleted": total_deleted,
+                "skipped": total_skipped}
 
     def _check_suspect_remind(self, now_ts: float) -> None:
         """
