@@ -668,10 +668,37 @@ class StrmOpsMixin:
                 "cd2_in_flight": len(still_uploading),
                 "cd2_pruned": len(check_cd2_pruned)}
 
+    def _cleanup_pair_overlap_reason(self, pair: Dict[str, Any],
+                                     all_pairs: List[Dict[str, Any]]) -> str:
+        """映射源目录是否与 dest/strm_dir 或其它映射源目录重叠（不遍历目录）。"""
+        src_root = _src_root(pair)
+        strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
+        dest_root = (pair.get("dest") or "").strip().rstrip("/")
+        if not src_root or not strm_dir:
+            return ""
+        if _paths_overlap(src_root, strm_dir) or _paths_overlap(src_root, dest_root):
+            return _cleanup.GATE_PATH_OVERLAP
+        if any(other is not pair and _paths_overlap(src_root, _src_root(other))
+               for other in all_pairs):
+            return _cleanup.GATE_PAIR_OVERLAP
+        return ""
+
+    def _cleanup_outer_gate(self, now_ts: float) -> str:
+        """当前阻止清理扫描运行的外层时间/状态闸门（不含执行锁）。"""
+        last_run = float(getattr(self, "_cleanup_last_run", 0.0) or 0.0)
+        if now_ts - last_run < _CLEANUP_SWEEP_INTERVAL:
+            return _cleanup.GATE_CLEANUP_THROTTLED
+        if getattr(self, "_is_running", False):
+            return _cleanup.GATE_SYNC_RUNNING
+        if getattr(self, "_retry_handoff_active", False):
+            return _cleanup.GATE_RETRY_HANDOFF
+        return ""
+
     def _scan_cleanup_pair(self, pair: Dict[str, Any],
                            all_pairs: List[Dict[str, Any]],
                            excluded: set,
-                           now_ts: float) -> Tuple[Optional[Dict[str, Any]], str]:
+                           now_ts: float,
+                           collect_unsafe: bool = True) -> Tuple[Optional[Dict[str, Any]], str]:
         """
         收集一个映射的清理扫描输入（源目录快照 + 判定回调）。
 
@@ -686,15 +713,9 @@ class StrmOpsMixin:
         pair_name = _pair_name(pair)
         src_root = _src_root(pair)
         strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
-        dest_root = (pair.get("dest") or "").strip().rstrip("/")
         if not src_root or not strm_dir or not os.path.isdir(src_root):
             return None, ""
-        block_reason = ""
-        if _paths_overlap(src_root, strm_dir) or _paths_overlap(src_root, dest_root):
-            block_reason = "path_overlap"
-        elif any(other is not pair and _paths_overlap(src_root, _src_root(other))
-                 for other in all_pairs):
-            block_reason = "pair_overlap"
+        block_reason = self._cleanup_pair_overlap_reason(pair, all_pairs)
         real_root = os.path.realpath(src_root)
         directories: Dict[str, List[str]] = {}
         unsafe: set = set()
@@ -712,7 +733,8 @@ class StrmOpsMixin:
                 rel = f"{rel_dir}/{fn}" if rel_dir else fn
                 rel = rel.replace("\\", "/")
                 files.append(rel)
-                if os.path.islink(full) or not _is_under_root(real_root, full):
+                if collect_unsafe and (
+                        os.path.islink(full) or not _is_under_root(real_root, full)):
                     unsafe.add(rel)
             if files:
                 directories[rel_dir] = files
@@ -722,13 +744,19 @@ class StrmOpsMixin:
         failed = getattr(self, "_failed_files", None) or {}
         suspects = getattr(self, "_strm_suspects", None) or {}
         watch = getattr(self, "_strm_watch", None) or {}
+        strm_cache: Dict[str, bool] = {}
+        stamp_cache: Dict[str, float] = {}
 
         def _key_of(rel: str) -> str:
             return f"{pair_name}:{rel}"
 
         def _strm_exists(rel: str) -> bool:
+            if rel in strm_cache:
+                return strm_cache[rel]
             expected = self._strm_expected_path(_key_of(rel))
-            return bool(expected) and os.path.exists(expected)
+            exists = bool(expected) and os.path.exists(expected)
+            strm_cache[rel] = exists
+            return exists
 
         def _key_blocked(rel: str) -> bool:
             key = _key_of(rel)
@@ -739,11 +767,15 @@ class StrmOpsMixin:
             return bool(self._is_ignored(_key_of(rel)))
 
         def _stable_ts(rel: str) -> float:
+            if rel in stamp_cache:
+                return stamp_cache[rel]
             from . import _ingest_stamp as _stamp
             try:
-                return float(_stamp(os.path.join(src_root, rel)))
+                ts = float(_stamp(os.path.join(src_root, rel)))
             except OSError:
-                return now_ts
+                ts = now_ts
+            stamp_cache[rel] = ts
+            return ts
 
         return {
             "pair_name": pair_name,
@@ -767,19 +799,15 @@ class StrmOpsMixin:
         `locked()` is only a read-only probe, so viewing the list cannot hold up
         or skip a sweep.
         """
-        last_run = float(getattr(self, "_cleanup_last_run", 0.0) or 0.0)
-        if now_ts - last_run < _CLEANUP_SWEEP_INTERVAL:
-            return "cleanup_throttled"
-        if getattr(self, "_is_running", False):
-            return "sync_running"
-        if getattr(self, "_retry_handoff_active", False):
-            return "retry_handoff"
+        gate = self._cleanup_outer_gate(now_ts)
+        if gate:
+            return gate
         lock = getattr(self, "_lock", None)
         locked = getattr(lock, "locked", None)
         if callable(locked):
             try:
                 if locked():
-                    return "lock_busy"
+                    return _cleanup.GATE_LOCK_BUSY
             except Exception:
                 pass
         return ""
@@ -807,8 +835,10 @@ class StrmOpsMixin:
 
         items: List[Dict[str, Any]] = []
         for pair in pairs:
-            info, block_reason = self._scan_cleanup_pair(
-                pair, all_pairs, excluded, now_ts)
+            block_reason = self._cleanup_pair_overlap_reason(pair, all_pairs)
+            info, scanned_block = self._scan_cleanup_pair(
+                pair, all_pairs, excluded, now_ts,
+                collect_unsafe=not (outer_block or block_reason))
             if info is None:
                 continue
             entries = _cleanup.pending_cleanup_items(
@@ -821,7 +851,7 @@ class StrmOpsMixin:
                 now_ts=now_ts,
                 quiet_secs=_CLEANUP_QUIET_SECS,
                 unsafe_paths=info["unsafe"],
-                outer_block=outer_block or block_reason,
+                outer_block=outer_block or scanned_block,
             )
             for entry in entries:
                 entry["pair"] = info["pair_name"]
@@ -839,20 +869,19 @@ class StrmOpsMixin:
         retry operation holds the execution lock. 只读 strm_dir，绝不触碰 dest。
         """
         now_ts = time.time() if now_ts is None else float(now_ts)
-        last_run = float(getattr(self, "_cleanup_last_run", 0.0) or 0.0)
-        if now_ts - last_run < _CLEANUP_SWEEP_INTERVAL:
-            return {"checked": 0, "deleted": 0, "skipped": 0}
-
         pairs = [
             p for p in (getattr(self, "_sync_pairs", None) or [])
             if _cleanup.pair_cleanup_enabled(p)
         ]
         if not pairs:
             return {"checked": 0, "deleted": 0, "skipped": 0}
-        if getattr(self, "_is_running", False):
+        gate = self._cleanup_outer_gate(now_ts)
+        if gate == _cleanup.GATE_CLEANUP_THROTTLED:
+            return {"checked": 0, "deleted": 0, "skipped": 0}
+        if gate == _cleanup.GATE_SYNC_RUNNING:
             logger.debug("[Rsync115Sync] 确认后清理跳过：同步任务正在运行")
             return {"checked": 0, "deleted": 0, "skipped": 0}
-        if getattr(self, "_retry_handoff_active", False):
+        if gate == _cleanup.GATE_RETRY_HANDOFF:
             logger.debug("[Rsync115Sync] 确认后清理跳过：删旧重传删除窗口进行中")
             return {"checked": 0, "deleted": 0, "skipped": 0}
 
@@ -880,17 +909,21 @@ class StrmOpsMixin:
         all_pairs = getattr(self, "_sync_pairs", None) or pairs
 
         for pair in pairs:
-            info, block_reason = self._scan_cleanup_pair(
-                pair, all_pairs, excluded, now_ts)
-            if info is None:
+            if not _src_root(pair) or not (pair.get("strm_dir") or "").strip() \
+                    or not os.path.isdir(_src_root(pair)):
                 continue
-            if block_reason == "path_overlap":
-                logger.warning(f"[Rsync115Sync] [{info['pair_name']}] 确认后清理跳过："
+            block_reason = self._cleanup_pair_overlap_reason(pair, all_pairs)
+            if block_reason == _cleanup.GATE_PATH_OVERLAP:
+                logger.warning(f"[Rsync115Sync] [{_pair_name(pair)}] 确认后清理跳过："
                                f"源目录与 dest/strm_dir 路径重叠")
                 continue
-            if block_reason == "pair_overlap":
-                logger.warning(f"[Rsync115Sync] [{info['pair_name']}] 确认后清理跳过："
+            if block_reason == _cleanup.GATE_PAIR_OVERLAP:
+                logger.warning(f"[Rsync115Sync] [{_pair_name(pair)}] 确认后清理跳过："
                                f"源目录与其它映射的源目录重叠")
+                continue
+            info, _block = self._scan_cleanup_pair(
+                pair, all_pairs, excluded, now_ts)
+            if info is None:
                 continue
             pair_name = info["pair_name"]
             src_root = info["src_root"]

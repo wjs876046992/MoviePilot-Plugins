@@ -32,7 +32,7 @@
         </div>
         <template #append>
           <div class="d-flex align-center flex-wrap justify-end ga-1 header-append">
-            <v-btn icon variant="tonal" color="primary" size="small" class="radius-sm mr-1" @click="fetchStatus" :loading="loading">
+            <v-btn icon variant="tonal" color="primary" size="small" class="radius-sm mr-1" @click="fetchStatus()" :loading="loading">
               <v-icon size="18">mdi-refresh</v-icon>
               <v-tooltip activator="parent" location="bottom">刷新状态</v-tooltip>
             </v-btn>
@@ -494,7 +494,6 @@
           </div>
         </CollapsibleNote>
 
-        <!-- 选项卡切换：冷却队列 vs 异常对账清单 vs 待清理 vs 已忽略 -->
         <v-tabs v-model="currentTab" color="primary" density="compact" show-arrows class="mb-3 border-b">
           <v-tab value="queue">
             <v-icon start size="16">mdi-timer-sand</v-icon>
@@ -1291,7 +1290,6 @@
           </div>
         </div>
 
-        <!-- 标签 5：待清理（只读，清理仍由后台定时扫描执行） -->
         <div v-if="currentTab === 'pending_cleanup'">
           <div class="text-caption text-medium-emphasis mb-3">
             已确认上传成功（.strm 已生成）、等待后台清理的源文件。列表只读，清理仍由定时扫描自动执行。
@@ -1316,7 +1314,6 @@
               </div>
             </div>
           </div>
-          <!-- 分页条：待清理列表（后端分页 + 首页/末页/跳转） -->
           <div v-if="pendingCleanupPaged.pages > 1" class="pager-bar d-flex align-center justify-center flex-wrap ga-2 mt-3">
             <v-btn
               size="small" variant="text" radius-sm class="pager-btn"
@@ -1488,12 +1485,10 @@ const ignoredTabCount = computed(() => {
 })
 const queueTabCount = computed(() => (globalStates.value.cooling || 0) + (globalStates.value.ready || 0))
 
-// 待清理：只读实时推导列表，总数用于标签角标。
 const pendingCleanupItems = computed(() => pendingCleanupPageData.value.items || [])
 const pendingCleanupTabCount = computed(() => Number(pendingCleanupPageData.value.total) || 0)
 
 // 批量选择 / 单条手动触发
-// 待清理是只读标签：即使其它标签正处于选择模式，也不显示批量操作入口。
 const batchTabsAllowed = computed(() => currentTab.value !== 'ignored' && currentTab.value !== 'pending_cleanup')
 const selectMode = ref(false)
 const selectedKeys = ref([])
@@ -1723,25 +1718,24 @@ const strmPaged = computed(() => makePaged(strmPageData, pageStrm, strmSuspectKe
 const watchingPaged = computed(() => makePaged(watchingPageData, pageWatching, strmWatchingEntries.value))
 const pendingCleanupPaged = computed(() => makePaged(pendingCleanupPageData, pagePendingCleanup))
 
-// ---- 待清理条目展示辅助（只读标签） ----
 function pendingCleanupIsBlocked(item) {
   return String(item?.state || '').startsWith('blocked:')
 }
 
-function pendingCleanupStateLabel(item) {
+function pendingCleanupStateMeta(item) {
   const state = String(item?.state || '')
-  if (state === 'waiting_quiet') return '等待静默期'
-  if (state === 'waiting_sweep') return '待清理'
-  if (state.startsWith('blocked:')) return '暂缓清理'
-  return '待清理'
+  if (state === 'waiting_quiet') return { label: '等待静默期', color: 'info' }
+  if (state === 'waiting_sweep') return { label: '待清理', color: 'success' }
+  if (state.startsWith('blocked:')) return { label: '暂缓清理', color: 'warning' }
+  return { label: '待清理', color: 'secondary' }
+}
+
+function pendingCleanupStateLabel(item) {
+  return pendingCleanupStateMeta(item).label
 }
 
 function pendingCleanupStateColor(item) {
-  const state = String(item?.state || '')
-  if (state === 'waiting_quiet') return 'info'
-  if (state === 'waiting_sweep') return 'success'
-  if (state.startsWith('blocked:')) return 'warning'
-  return 'secondary'
+  return pendingCleanupStateMeta(item).color
 }
 
 function pendingCleanupReasonText(item) {
@@ -2595,7 +2589,6 @@ onUnmounted(() => {
 .empty-box {
   border: 1px dashed rgba(var(--v-theme-on-surface), 0.16);
 }
-/* 长路径/文件名允许任意位置断行，避免移动端把行撑出卡片 */
 .wrap-anywhere {
   word-break: break-all;
   overflow-wrap: anywhere;

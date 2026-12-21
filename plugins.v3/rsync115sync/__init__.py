@@ -2227,7 +2227,6 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # 统一条目列表：一行一个文件 + state 字段（存储层早就统一了，
             # 这里把真相直接透给界面，见 `_api_get_items` 的说明）。
             {"path": "/items", "endpoint": self._api_get_items, "methods": ["GET"], "auth": "bear"},
-            # 待清理列表：实时推导（不落台账），只在进入标签/手动刷新时取数。
             {"path": "/pending_cleanup", "endpoint": self._api_get_pending_cleanup, "methods": ["GET"], "auth": "bear"},
             # ⚠️ `/queue` 已于 v0.8.0 删除：界面与外部调用都已切到 `/items`
             # （按 `state` 过滤等价于旧 `/queue`），留着它只是同一事实的第二份
@@ -2374,25 +2373,12 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         rules = getattr(self, "_ignored_rules", []) or []
         try:
             psize = int(page_size or 0)
-            pnum = max(1, int(page or 1))
         except (TypeError, ValueError):
-            psize, pnum = 0, 1
+            psize = 0
         if psize <= 0:
             return {"success": True, "data": rules}
-        total = len(rules)
-        pages = max(1, -(-total // psize))
-        pnum = min(pnum, pages)
-        start = (pnum - 1) * psize
-        return {
-            "success": True,
-            "data": {
-                "items": rules[start:start + psize],
-                "total": total,
-                "page": pnum,
-                "page_size": psize,
-                "pages": pages,
-            },
-        }
+        return {"success": True,
+                "data": self._paginate_items(rules, len(rules), page, page_size)}
 
     def _api_add_ignore(self, body: Dict[str, Any]):
         rule = (body or {}).get("rule", "").strip()
@@ -3312,6 +3298,26 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             logger.debug(f"[Rsync115Sync] 台账概览读取失败（已忽略）: {e}")
             return {}
 
+    @staticmethod
+    def _paginate_items(items: List[Any], total: int, page: int, page_size: int) -> Dict[str, Any]:
+        """服务端分页：解析页码、纠偏越界、切片并返回统一信封（page_size<=0 时不分页）。"""
+        try:
+            psize = int(page_size or 0)
+            pnum = max(1, int(page or 1))
+        except (TypeError, ValueError):
+            psize, pnum = 0, 1
+        total = int(total)
+        if psize > 0:
+            pages = max(1, -(-total // psize))
+            pnum = min(pnum, pages)
+            start = (pnum - 1) * psize
+            items = items[start:start + psize]
+        else:
+            pages = 1
+            pnum = 1
+        return {"items": items, "total": total, "page": pnum,
+                "page_size": psize, "pages": pages}
+
     def _api_get_pending_cleanup(self, page: int = 1, page_size: int = 0):
         """
         待清理列表：实时推导、只读、服务端分页。
@@ -3323,34 +3329,12 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         手动刷新时请求。`page_size<=0` 时返回全部条目（与 `/items` 的旧行为一致）。
         """
         try:
-            psize = int(page_size or 0)
-            pnum = max(1, int(page or 1))
-        except (TypeError, ValueError):
-            psize, pnum = 0, 1
-        try:
             items = self._collect_pending_cleanup_items()
         except Exception as e:
             logger.debug(f"[Rsync115Sync] 待清理列表计算失败（已忽略）: {e}")
             items = []
-        total = len(items)
-        if psize > 0:
-            pages = max(1, -(-total // psize))
-            pnum = min(pnum, pages)
-            start = (pnum - 1) * psize
-            items = items[start:start + psize]
-        else:
-            pages = 1
-            pnum = 1
-        return {
-            "success": True,
-            "data": {
-                "items": items,
-                "total": total,
-                "page": pnum,
-                "page_size": psize,
-                "pages": pages,
-            },
-        }
+        return {"success": True,
+                "data": self._paginate_items(items, len(items), page, page_size)}
 
     def _api_get_items(self, state: str = "", page: int = 1, page_size: int = 0):
         """
@@ -3508,15 +3492,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             if wanted_list:
                 wanted_set = set(wanted_list)
                 items = [it for it in items if it.get("state") in wanted_set]
-            total = len(items)
-            if psize > 0:
-                pages = max(1, -(-total // psize))
-                pnum = min(pnum, pages)
-                start = (pnum - 1) * psize
-                items = items[start:start + psize]
-            else:
-                pages = 1
-                pnum = 1
+            page_data = self._paginate_items(items, len(items), pnum, psize)
+            items = page_data["items"]
+            total = page_data["total"]
+            pages = page_data["pages"]
+            pnum = page_data["page"]
 
         return {"success": True,
                 "data": {"items": items,

@@ -3,23 +3,40 @@ import posixpath
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 
-# 待清理列表里展示的等待/跳过原因文案。键与 state 的后缀、plan_cleanup 的
-# skipped 原因共用同一套词，避免界面与判定各说各话。
+SKIP_NO_VIDEOS = "no_videos"
+SKIP_NO_FILES = "no_files"
+SKIP_UNSAFE_PATH = "unsafe_path"
+SKIP_IGNORED_VIDEO = "ignored_video"
+SKIP_MISSING_STRM = "missing_strm"
+SKIP_BLOCKED_KEY = "blocked_key"
+SKIP_UNSTABLE = "unstable"
+
+STATE_WAITING_QUIET = "waiting_quiet"
+STATE_WAITING_SWEEP = "waiting_sweep"
+BLOCKED_PREFIX = "blocked:"
+
+GATE_CLEANUP_THROTTLED = "cleanup_throttled"
+GATE_SYNC_RUNNING = "sync_running"
+GATE_RETRY_HANDOFF = "retry_handoff"
+GATE_LOCK_BUSY = "lock_busy"
+GATE_PATH_OVERLAP = "path_overlap"
+GATE_PAIR_OVERLAP = "pair_overlap"
+
+REASON_SWEEP = "sweep"
+
 _PENDING_REASON_TEXT = {
-    "quiet": "静默期未满",
-    "sweep": "等待下轮清理扫描",
-    "missing_strm": "同目录有视频缺少 .strm",
-    "ignored_video": "同目录视频命中忽略规则",
-    "blocked_key": "同目录文件仍在冷却/待同步/观察清单中",
-    "unsafe_path": "同目录存在不安全路径或符号链接",
-    "no_videos": "目录内没有视频",
-    "no_files": "目录内没有文件",
-    "sync_running": "同步任务运行中",
-    "retry_handoff": "删旧重传删除窗口进行中",
-    "lock_busy": "清理执行锁被占用",
-    "cleanup_throttled": "清理扫描节流中，等待下轮清理扫描",
-    "path_overlap": "源目录与 dest/strm_dir 路径重叠",
-    "pair_overlap": "源目录与其它映射的源目录重叠",
+    SKIP_UNSTABLE: "静默期未满",
+    REASON_SWEEP: "等待下轮清理扫描",
+    SKIP_MISSING_STRM: "同目录有视频缺少 .strm",
+    SKIP_IGNORED_VIDEO: "同目录视频命中忽略规则",
+    SKIP_BLOCKED_KEY: "同目录文件仍在冷却/待同步/观察清单中",
+    SKIP_UNSAFE_PATH: "同目录存在不安全路径或符号链接",
+    GATE_SYNC_RUNNING: "同步任务运行中",
+    GATE_RETRY_HANDOFF: "删旧重传删除窗口进行中",
+    GATE_LOCK_BUSY: "清理执行锁被占用",
+    GATE_CLEANUP_THROTTLED: "清理扫描节流中，等待下轮清理扫描",
+    GATE_PATH_OVERLAP: "源目录与 dest/strm_dir 路径重叠",
+    GATE_PAIR_OVERLAP: "源目录与其它映射的源目录重叠",
 }
 
 
@@ -108,31 +125,31 @@ def plan_cleanup(
         else:
             scope_videos = subtree_videos.get(dir_key, [])
             if not scope_videos:
-                skipped[dir_key] = "no_videos"
+                skipped[dir_key] = SKIP_NO_VIDEOS
                 continue
             check_files = sorted(set(subtree_files.get(dir_key, [])))
         scope_files = direct_files
         if not scope_files:
-            skipped[dir_key] = "no_files"
+            skipped[dir_key] = SKIP_NO_FILES
             continue
 
         reason = ""
         for f in check_files:
             if f in unsafe:
-                reason = "unsafe_path"
+                reason = SKIP_UNSAFE_PATH
                 break
         if not reason:
             for v in scope_videos:
                 if is_ignored(v):
-                    reason = "ignored_video"
+                    reason = SKIP_IGNORED_VIDEO
                     break
                 if not strm_exists(v):
-                    reason = "missing_strm"
+                    reason = SKIP_MISSING_STRM
                     break
         if not reason:
             for f in check_files:
                 if key_blocked(f):
-                    reason = "blocked_key"
+                    reason = SKIP_BLOCKED_KEY
                     break
         if not reason and stable_ts is not None and quiet_secs > 0:
             cutoff = now_ts - quiet_secs
@@ -142,7 +159,7 @@ def plan_cleanup(
                 except Exception:
                     ts = now_ts
                 if ts > cutoff:
-                    reason = "unstable"
+                    reason = SKIP_UNSTABLE
                     break
         if reason:
             skipped[dir_key] = reason
@@ -172,6 +189,27 @@ def _quiet_remaining(check_files: Iterable[str],
     return max(0, int(math.ceil(latest + quiet_secs - now_ts)))
 
 
+def _confirmed_videos(videos: List[str], strm_exists: Callable[[str], bool]) -> List[str]:
+    """过滤出期望 `.strm` 已存在的视频。"""
+    try:
+        return [v for v in videos if strm_exists(v)]
+    except Exception:
+        return []
+
+
+def _pending_item(rel_path: str, dir_key: str, state: str,
+                  wait_seconds: int, reason: str) -> Dict[str, Any]:
+    """构造一条待清理视频条目。"""
+    return {
+        "rel_path": rel_path,
+        "dir": dir_key,
+        "confirmed": True,
+        "state": state,
+        "wait_seconds": wait_seconds,
+        "reason": reason,
+    }
+
+
 def pending_cleanup_items(
     directories: Dict[str, List[str]],
     *,
@@ -198,6 +236,20 @@ def pending_cleanup_items(
     - 不产生任何持久化状态，调用方每次实时调用即可。
     """
     ext_set = {e.strip().lower() for e in (video_exts or ()) if str(e).strip()}
+
+    if outer_block:
+        state = f"{BLOCKED_PREFIX}{outer_block}"
+        reason = _PENDING_REASON_TEXT.get(outer_block, outer_block)
+        items: List[Dict[str, Any]] = []
+        for dir_key in sorted(directories):
+            direct_videos = [f for f in (directories.get(dir_key) or [])
+                             if _is_video(f, ext_set)]
+            if not direct_videos:
+                continue
+            for rel in _confirmed_videos(direct_videos, strm_exists):
+                items.append(_pending_item(rel, dir_key, state, 0, reason))
+        return items
+
     unsafe = set(unsafe_paths or ())
     plan = plan_cleanup(
         directories,
@@ -213,48 +265,34 @@ def pending_cleanup_items(
     planned_dirs = {entry.get("dir") for entry in (plan.get("plans") or [])}
     skipped = plan.get("skipped") or {}
 
-    items: List[Dict[str, Any]] = []
+    items = []
     for dir_key in sorted(directories):
         direct_files = list(directories.get(dir_key) or [])
         direct_videos = [f for f in direct_files if _is_video(f, ext_set)]
         if not direct_videos:
             continue
-        try:
-            confirmed = [v for v in direct_videos if strm_exists(v)]
-        except Exception:
-            confirmed = []
+        confirmed = _confirmed_videos(direct_videos, strm_exists)
         if not confirmed:
             continue
 
-        if outer_block:
-            state = f"blocked:{outer_block}"
-            reason = _PENDING_REASON_TEXT.get(outer_block, outer_block)
-            wait_seconds = 0
-        elif dir_key in skipped:
+        if dir_key in skipped:
             code = skipped[dir_key]
-            if code == "unstable":
-                state = "waiting_quiet"
-                reason = _PENDING_REASON_TEXT["quiet"]
+            if code == SKIP_UNSTABLE:
+                state = STATE_WAITING_QUIET
+                reason = _PENDING_REASON_TEXT[SKIP_UNSTABLE]
                 wait_seconds = _quiet_remaining(
                     direct_files, stable_ts, now_ts, quiet_secs)
             else:
-                state = f"blocked:{code}"
+                state = f"{BLOCKED_PREFIX}{code}"
                 reason = _PENDING_REASON_TEXT.get(code, code)
                 wait_seconds = 0
         elif dir_key in planned_dirs:
-            state = "waiting_sweep"
-            reason = _PENDING_REASON_TEXT["sweep"]
+            state = STATE_WAITING_SWEEP
+            reason = _PENDING_REASON_TEXT[REASON_SWEEP]
             wait_seconds = 0
         else:
             continue
 
         for rel in confirmed:
-            items.append({
-                "rel_path": rel,
-                "dir": dir_key,
-                "confirmed": True,
-                "state": state,
-                "wait_seconds": wait_seconds,
-                "reason": reason,
-            })
+            items.append(_pending_item(rel, dir_key, state, wait_seconds, reason))
     return items
