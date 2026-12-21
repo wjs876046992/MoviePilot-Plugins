@@ -380,7 +380,7 @@
               >{{ plainText(actionMsg) }}</div>
               <!-- 批量选择模式开关 -->
               <v-btn
-                v-if="currentTab !== 'ignored'"
+                v-if="batchTabsAllowed"
                 size="small"
                 variant="tonal"
                 :color="selectMode ? 'error' : 'secondary'"
@@ -391,7 +391,7 @@
                 {{ selectMode ? '退出批量' : '批量选择' }}
               </v-btn>
               <v-btn
-                v-if="selectMode"
+                v-if="selectMode && batchTabsAllowed"
                 size="small"
                 variant="flat"
                 :color="selectedStrmOnly ? 'warning' : 'primary'"
@@ -408,7 +408,7 @@
                 </v-tooltip>
               </v-btn>
               <v-btn
-                v-if="selectMode && strmSelectedCount"
+                v-if="selectMode && strmSelectedCount && batchTabsAllowed"
                 size="small"
                 variant="tonal"
                 color="secondary"
@@ -428,7 +428,7 @@
           </div>
 
           <!-- 批量操作辅助条 -->
-          <div v-if="selectMode" class="d-flex align-center flex-wrap ga-3 mt-2 pt-2 batch-bar">
+          <div v-if="selectMode && batchTabsAllowed" class="d-flex align-center flex-wrap ga-3 mt-2 pt-2 batch-bar">
             <v-checkbox
               :model-value="allSelected"
               :indeterminate="selectedKeys.length > 0 && !allSelected"
@@ -494,7 +494,7 @@
           </div>
         </CollapsibleNote>
 
-        <!-- 选项卡切换：冷却队列 vs 异常对账清单 vs 已忽略 -->
+        <!-- 选项卡切换：冷却队列 vs 异常对账清单 vs 待清理 vs 已忽略 -->
         <v-tabs v-model="currentTab" color="primary" density="compact" show-arrows class="mb-3 border-b">
           <v-tab value="queue">
             <v-icon start size="16">mdi-timer-sand</v-icon>
@@ -503,6 +503,10 @@
           <v-tab value="failed">
             <v-icon start size="16">mdi-alert-circle-outline</v-icon>
             异常清单 ({{ failedCount + strmSuspectCount }})
+          </v-tab>
+          <v-tab value="pending_cleanup">
+            <v-icon start size="16">mdi-broom</v-icon>
+            待清理 ({{ pendingCleanupTabCount }})
           </v-tab>
           <v-tab value="ignored">
             <v-icon start size="16">mdi-eye-off-outline</v-icon>
@@ -1286,6 +1290,91 @@
             <div class="text-caption font-weight-bold text-medium-emphasis">当前没有忽略任何文件</div>
           </div>
         </div>
+
+        <!-- 标签 5：待清理（只读，清理仍由后台定时扫描执行） -->
+        <div v-if="currentTab === 'pending_cleanup'">
+          <div class="text-caption text-medium-emphasis mb-3">
+            已确认上传成功（.strm 已生成）、等待后台清理的源文件。列表只读，清理仍由定时扫描自动执行。
+          </div>
+          <div v-if="pendingCleanupItems.length" class="d-flex flex-column ga-2">
+            <div v-for="item in pendingCleanupPaged.slice" :key="'pc-' + item.key" class="queue-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
+              <div class="list-row-main overflow-hidden mr-sm-3 mr-0">
+                <div class="font-weight-bold text-body-2 wrap-anywhere">{{ item.rel_path }}</div>
+                <div class="text-caption text-medium-emphasis mt-0.5 wrap-anywhere">
+                  映射：{{ item.pair }} · 所在目录：{{ item.dir || '（映射根目录）' }}
+                </div>
+                <div class="text-caption mt-0.5 wrap-anywhere" :class="pendingCleanupIsBlocked(item) ? 'text-warning' : 'text-info'">
+                  {{ pendingCleanupReasonText(item) }}
+                  <span v-if="item.wait_seconds > 0"> · {{ pendingCleanupWaitText(item) }}</span>
+                </div>
+              </div>
+              <div class="list-row-actions d-flex align-center flex-wrap ga-1 flex-shrink-0">
+                <v-chip size="x-small" color="success" variant="tonal" class="font-weight-bold">已确认</v-chip>
+                <v-chip size="x-small" :color="pendingCleanupStateColor(item)" variant="tonal" class="font-weight-bold">
+                  {{ pendingCleanupStateLabel(item) }}
+                </v-chip>
+              </div>
+            </div>
+          </div>
+          <!-- 分页条：待清理列表（后端分页 + 首页/末页/跳转） -->
+          <div v-if="pendingCleanupPaged.pages > 1" class="pager-bar d-flex align-center justify-center flex-wrap ga-2 mt-3">
+            <v-btn
+              size="small" variant="text" radius-sm class="pager-btn"
+              :disabled="pendingCleanupPaged.page <= 1"
+              @click="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, 1, pendingCleanupPaged.pages)"
+            >
+              <v-icon start size="16">mdi-page-first</v-icon>首页
+            </v-btn>
+            <v-btn
+              size="small" variant="text" radius-sm class="pager-btn"
+              :disabled="pendingCleanupPaged.page <= 1"
+              @click="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, pendingCleanupPaged.page - 1, pendingCleanupPaged.pages)"
+            >
+              <v-icon start size="16">mdi-chevron-left</v-icon>上一页
+            </v-btn>
+            <span class="text-caption text-medium-emphasis">
+              第 <strong>{{ pendingCleanupPaged.page }}</strong> / {{ pendingCleanupPaged.pages }} 页 ·
+              共 {{ pendingCleanupPaged.total }} 条（每页 {{ PAGE_SIZE }} 条）
+            </span>
+            <v-btn
+              size="small" variant="text" radius-sm class="pager-btn"
+              :disabled="pendingCleanupPaged.page >= pendingCleanupPaged.pages"
+              @click="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, pendingCleanupPaged.page + 1, pendingCleanupPaged.pages)"
+            >
+              下一页<v-icon end size="16">mdi-chevron-right</v-icon>
+            </v-btn>
+            <v-btn
+              size="small" variant="text" radius-sm class="pager-btn"
+              :disabled="pendingCleanupPaged.page >= pendingCleanupPaged.pages"
+              @click="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, pendingCleanupPaged.pages, pendingCleanupPaged.pages)"
+            >
+              末页<v-icon end size="16">mdi-page-last</v-icon>
+            </v-btn>
+            <div class="pager-jump d-flex align-center ga-1">
+              <span class="text-caption text-medium-emphasis">跳至</span>
+              <input
+                v-model="jumpInputs.pending_cleanup"
+                type="number"
+                min="1"
+                :max="pendingCleanupPaged.pages"
+                class="pager-jump-input"
+                @keyup.enter="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, jumpInputs.pending_cleanup, pendingCleanupPaged.pages)"
+              />
+              <span class="text-caption text-medium-emphasis">页</span>
+              <v-btn
+                size="x-small" variant="tonal" color="primary" radius-sm class="pager-btn"
+                @click="goToPage('pending_cleanup', pendingCleanupPaged.pageRef, jumpInputs.pending_cleanup, pendingCleanupPaged.pages)"
+              >
+                跳转
+              </v-btn>
+            </div>
+          </div>
+          <div v-if="!pendingCleanupItems.length" class="empty-box d-flex flex-column align-center justify-center py-10 px-4 radius-lg text-center">
+            <v-icon size="32" color="primary" class="mb-2">mdi-broom</v-icon>
+            <div class="text-caption font-weight-bold text-medium-emphasis">当前没有待清理的文件</div>
+            <div class="text-caption text-medium-emphasis mt-1">已确认上传成功、等待清理的源文件会出现在这里</div>
+          </div>
+        </div>
       </v-card-text>
     </v-card>
   </div>
@@ -1371,12 +1460,14 @@ const pageFailed = ref(1)
 const pageIgnored = ref(1)
 const pageStrm = ref(1)
 const pageWatching = ref(1)
+const pagePendingCleanup = ref(1)
 const jumpInputs = ref({
   queue: '1',
   failed: '1',
   watching: '1',
   strm: '1',
   ignored: '1',
+  pending_cleanup: '1',
 })
 
 const queuePageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {}, done_total: 0 })
@@ -1384,6 +1475,7 @@ const failedPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {},
 const watchingPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {}, done_total: 0 })
 const strmPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {}, done_total: 0 })
 const ignoredPageData = ref({ items: [], total: 0, page: 1, pages: 1 })
+const pendingCleanupPageData = ref({ items: [], total: 0, page: 1, pages: 1 })
 
 const globalStates = ref({})
 const doneTotal = ref(0)
@@ -1396,7 +1488,13 @@ const ignoredTabCount = computed(() => {
 })
 const queueTabCount = computed(() => (globalStates.value.cooling || 0) + (globalStates.value.ready || 0))
 
+// 待清理：只读实时推导列表，总数用于标签角标。
+const pendingCleanupItems = computed(() => pendingCleanupPageData.value.items || [])
+const pendingCleanupTabCount = computed(() => Number(pendingCleanupPageData.value.total) || 0)
+
 // 批量选择 / 单条手动触发
+// 待清理是只读标签：即使其它标签正处于选择模式，也不显示批量操作入口。
+const batchTabsAllowed = computed(() => currentTab.value !== 'ignored' && currentTab.value !== 'pending_cleanup')
 const selectMode = ref(false)
 const selectedKeys = ref([])
 const selectedStateMap = ref({})
@@ -1623,6 +1721,43 @@ const failedPaged = computed(() => makePaged(failedPageData, pageFailed, failedE
 const ignoredPaged = computed(() => makePaged(ignoredPageData, pageIgnored))
 const strmPaged = computed(() => makePaged(strmPageData, pageStrm, strmSuspectKeys.value))
 const watchingPaged = computed(() => makePaged(watchingPageData, pageWatching, strmWatchingEntries.value))
+const pendingCleanupPaged = computed(() => makePaged(pendingCleanupPageData, pagePendingCleanup))
+
+// ---- 待清理条目展示辅助（只读标签） ----
+function pendingCleanupIsBlocked(item) {
+  return String(item?.state || '').startsWith('blocked:')
+}
+
+function pendingCleanupStateLabel(item) {
+  const state = String(item?.state || '')
+  if (state === 'waiting_quiet') return '等待静默期'
+  if (state === 'waiting_sweep') return '待清理'
+  if (state.startsWith('blocked:')) return '暂缓清理'
+  return '待清理'
+}
+
+function pendingCleanupStateColor(item) {
+  const state = String(item?.state || '')
+  if (state === 'waiting_quiet') return 'info'
+  if (state === 'waiting_sweep') return 'success'
+  if (state.startsWith('blocked:')) return 'warning'
+  return 'secondary'
+}
+
+function pendingCleanupReasonText(item) {
+  return String(item?.reason || '').trim() || '等待清理'
+}
+
+function pendingCleanupWaitText(item) {
+  const secs = Number(item?.wait_seconds) || 0
+  if (secs <= 0) return ''
+  if (secs < 60) return `还需等待约 ${secs} 秒`
+  const mins = Math.ceil(secs / 60)
+  if (mins < 60) return `还需等待约 ${mins} 分钟`
+  const hours = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `还需等待约 ${hours} 小时 ${rest} 分钟` : `还需等待约 ${hours} 小时`
+}
 
 const paged = computed(() => {
   if (currentTab.value === 'queue') return queuePaged.value
@@ -2141,7 +2276,20 @@ async function fetchIgnoredPage() {
   }
 }
 
-async function fetchTabItems() {
+async function fetchPendingCleanupPage() {
+  const res = await props.api.get('plugin/Rsync115Sync/pending_cleanup', {
+    params: { page: pagePendingCleanup.value, page_size: PAGE_SIZE },
+  })
+  if (res && res.success && res.data) {
+    pendingCleanupPageData.value = res.data
+    if (res.data.page) {
+      pagePendingCleanup.value = res.data.page
+      jumpInputs.value.pending_cleanup = String(res.data.page)
+    }
+  }
+}
+
+async function fetchTabItems(skipPendingCleanup = false) {
   if (currentTab.value === 'queue') {
     await fetchItemsPage('cooling,ready', pageQueue, queuePageData, 'queue')
   } else if (currentTab.value === 'failed') {
@@ -2150,6 +2298,8 @@ async function fetchTabItems() {
       fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'),
       fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'),
     ])
+  } else if (currentTab.value === 'pending_cleanup') {
+    if (!skipPendingCleanup) await fetchPendingCleanupPage()
   } else {
     await fetchIgnoredPage()
   }
@@ -2169,6 +2319,8 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
     await fetchItemsPage('watching', pageWatching, watchingPageData)
   } else if (listKey === 'strm') {
     await fetchItemsPage('suspect', pageStrm, strmPageData)
+  } else if (listKey === 'pending_cleanup') {
+    await fetchPendingCleanupPage()
   } else if (listKey === 'ignored') {
     await fetchIgnoredPage()
   }
@@ -2178,14 +2330,14 @@ watch(currentTab, () => {
   fetchTabItems()
 })
 
-async function fetchStatus() {
+async function fetchStatus(fromPoll = false) {
   loading.value = true
   try {
     const res = await props.api.get('plugin/Rsync115Sync/status')
     if (res && res.success && res.data) {
       statusData.value = res.data
     }
-    await fetchTabItems()
+    await fetchTabItems(fromPoll === true)
   } catch (e) {
     console.error('获取状态失败:', e)
   } finally {
@@ -2282,12 +2434,12 @@ function reschedule() {
   if (want === pollMs) return
   pollMs = want
   if (timer) clearInterval(timer)
-  timer = setInterval(fetchStatus, pollMs)
+  timer = setInterval(() => fetchStatus(true), pollMs)
 }
 
 onMounted(() => {
   fetchStatus()
-  timer = setInterval(fetchStatus, pollMs)
+  timer = setInterval(() => fetchStatus(true), pollMs)
 })
 
 onUnmounted(() => {
@@ -2442,6 +2594,11 @@ onUnmounted(() => {
 }
 .empty-box {
   border: 1px dashed rgba(var(--v-theme-on-surface), 0.16);
+}
+/* 长路径/文件名允许任意位置断行，避免移动端把行撑出卡片 */
+.wrap-anywhere {
+  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 /* 分页条：与列表用虚线分隔，弱化存在感，避免抢占内容注意力 */
 .pager-bar {
