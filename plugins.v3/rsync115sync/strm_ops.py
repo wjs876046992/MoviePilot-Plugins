@@ -668,6 +668,168 @@ class StrmOpsMixin:
                 "cd2_in_flight": len(still_uploading),
                 "cd2_pruned": len(check_cd2_pruned)}
 
+    def _scan_cleanup_pair(self, pair: Dict[str, Any],
+                           all_pairs: List[Dict[str, Any]],
+                           excluded: set,
+                           now_ts: float) -> Tuple[Optional[Dict[str, Any]], str]:
+        """
+        收集一个映射的清理扫描输入（源目录快照 + 判定回调）。
+
+        Collect one pair's cleanup inputs: the source-tree snapshot and the
+        callbacks shared with the cleanup sweep.
+
+        Returns ``(info, block_reason)``. ``info`` is None when the mapping cannot
+        be scanned at all (missing source). Overlapping paths still return the
+        snapshot so the pending list can show the blocked videos, with
+        ``block_reason`` set to ``path_overlap`` / ``pair_overlap``.
+        """
+        pair_name = _pair_name(pair)
+        src_root = _src_root(pair)
+        strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
+        dest_root = (pair.get("dest") or "").strip().rstrip("/")
+        if not src_root or not strm_dir or not os.path.isdir(src_root):
+            return None, ""
+        block_reason = ""
+        if _paths_overlap(src_root, strm_dir) or _paths_overlap(src_root, dest_root):
+            block_reason = "path_overlap"
+        elif any(other is not pair and _paths_overlap(src_root, _src_root(other))
+                 for other in all_pairs):
+            block_reason = "pair_overlap"
+        real_root = os.path.realpath(src_root)
+        directories: Dict[str, List[str]] = {}
+        unsafe: set = set()
+        for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in excluded and not os.path.islink(os.path.join(dirpath, d))
+            ]
+            rel_dir = os.path.relpath(dirpath, src_root).replace(os.sep, "/")
+            if rel_dir == ".":
+                rel_dir = ""
+            files: List[str] = []
+            for fn in filenames:
+                full = os.path.join(dirpath, fn)
+                rel = f"{rel_dir}/{fn}" if rel_dir else fn
+                rel = rel.replace("\\", "/")
+                files.append(rel)
+                if os.path.islink(full) or not _is_under_root(real_root, full):
+                    unsafe.add(rel)
+            if files:
+                directories[rel_dir] = files
+
+        pending = getattr(self, "_pending_queue", None) or {}
+        backfill = set(getattr(self, "_backfill_queue", None) or [])
+        failed = getattr(self, "_failed_files", None) or {}
+        suspects = getattr(self, "_strm_suspects", None) or {}
+        watch = getattr(self, "_strm_watch", None) or {}
+
+        def _key_of(rel: str) -> str:
+            return f"{pair_name}:{rel}"
+
+        def _strm_exists(rel: str) -> bool:
+            expected = self._strm_expected_path(_key_of(rel))
+            return bool(expected) and os.path.exists(expected)
+
+        def _key_blocked(rel: str) -> bool:
+            key = _key_of(rel)
+            return (key in pending or key in backfill or key in failed
+                    or key in suspects or key in watch)
+
+        def _is_ignored(rel: str) -> bool:
+            return bool(self._is_ignored(_key_of(rel)))
+
+        def _stable_ts(rel: str) -> float:
+            from . import _ingest_stamp as _stamp
+            try:
+                return float(_stamp(os.path.join(src_root, rel)))
+            except OSError:
+                return now_ts
+
+        return {
+            "pair_name": pair_name,
+            "src_root": src_root,
+            "real_root": real_root,
+            "directories": directories,
+            "unsafe": unsafe,
+            "key_of": _key_of,
+            "strm_exists": _strm_exists,
+            "key_blocked": _key_blocked,
+            "is_ignored": _is_ignored,
+            "stable_ts": _stable_ts,
+        }, block_reason
+
+    def _pending_cleanup_outer_block(self, now_ts: float) -> str:
+        """
+        当前会阻止清理扫描运行的外层闸门（检查顺序与清理扫描一致）。
+
+        The outer gate that would stop the cleanup sweep right now, checked in
+        the same order as `_cleanup_verified_sources`. Never acquires the lock:
+        `locked()` is only a read-only probe, so viewing the list cannot hold up
+        or skip a sweep.
+        """
+        last_run = float(getattr(self, "_cleanup_last_run", 0.0) or 0.0)
+        if now_ts - last_run < _CLEANUP_SWEEP_INTERVAL:
+            return "cleanup_throttled"
+        if getattr(self, "_is_running", False):
+            return "sync_running"
+        if getattr(self, "_retry_handoff_active", False):
+            return "retry_handoff"
+        lock = getattr(self, "_lock", None)
+        locked = getattr(lock, "locked", None)
+        if callable(locked):
+            try:
+                if locked():
+                    return "lock_busy"
+            except Exception:
+                pass
+        return ""
+
+    def _collect_pending_cleanup_items(self, now_ts: Optional[float] = None) -> List[Dict[str, Any]]:
+        """
+        实时推导待清理条目（只读：不写台账、不落盘、不抢占执行锁）。
+
+        Derive the pending-cleanup list live from the source tree, existing
+        `.strm` files and the same cleanup judgment the sweep uses. Pure read:
+        no ledger writes and no persisted state.
+        """
+        now_ts = time.time() if now_ts is None else float(now_ts)
+        pairs = [
+            p for p in (getattr(self, "_sync_pairs", None) or [])
+            if _cleanup.pair_cleanup_enabled(p)
+        ]
+        if not pairs:
+            return []
+        all_pairs = getattr(self, "_sync_pairs", None) or pairs
+        video_exts = self._strm_video_exts()
+        excluded = _excluded_dir_names(
+            getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
+        outer_block = self._pending_cleanup_outer_block(now_ts)
+
+        items: List[Dict[str, Any]] = []
+        for pair in pairs:
+            info, block_reason = self._scan_cleanup_pair(
+                pair, all_pairs, excluded, now_ts)
+            if info is None:
+                continue
+            entries = _cleanup.pending_cleanup_items(
+                info["directories"],
+                video_exts=video_exts,
+                strm_exists=info["strm_exists"],
+                key_blocked=info["key_blocked"],
+                is_ignored=info["is_ignored"],
+                stable_ts=info["stable_ts"],
+                now_ts=now_ts,
+                quiet_secs=_CLEANUP_QUIET_SECS,
+                unsafe_paths=info["unsafe"],
+                outer_block=outer_block or block_reason,
+            )
+            for entry in entries:
+                entry["pair"] = info["pair_name"]
+                entry["key"] = info["key_of"](entry["rel_path"])
+                items.append(entry)
+        items.sort(key=lambda it: (it.get("pair", ""), it.get("rel_path", "")))
+        return items
+
     def _cleanup_verified_sources(self, now_ts: Optional[float] = None) -> Dict[str, Any]:
         """
         删除已确认上传成功的源文件与空目录（映射级开关）。
@@ -715,87 +877,38 @@ class StrmOpsMixin:
         video_exts = self._strm_video_exts()
         excluded = _excluded_dir_names(
             getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
-        pending = getattr(self, "_pending_queue", None) or {}
-        backfill = set(getattr(self, "_backfill_queue", None) or [])
-        failed = getattr(self, "_failed_files", None) or {}
-        suspects = getattr(self, "_strm_suspects", None) or {}
-        watch = getattr(self, "_strm_watch", None) or {}
         all_pairs = getattr(self, "_sync_pairs", None) or pairs
 
         for pair in pairs:
-            pair_name = _pair_name(pair)
-            src_root = _src_root(pair)
-            strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
-            dest_root = (pair.get("dest") or "").strip().rstrip("/")
-            if not src_root or not strm_dir or not os.path.isdir(src_root):
+            info, block_reason = self._scan_cleanup_pair(
+                pair, all_pairs, excluded, now_ts)
+            if info is None:
                 continue
-            if _paths_overlap(src_root, strm_dir) or _paths_overlap(src_root, dest_root):
-                logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理跳过："
+            if block_reason == "path_overlap":
+                logger.warning(f"[Rsync115Sync] [{info['pair_name']}] 确认后清理跳过："
                                f"源目录与 dest/strm_dir 路径重叠")
                 continue
-            if any(other is not pair and _paths_overlap(src_root, _src_root(other))
-                   for other in all_pairs):
-                logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理跳过："
+            if block_reason == "pair_overlap":
+                logger.warning(f"[Rsync115Sync] [{info['pair_name']}] 确认后清理跳过："
                                f"源目录与其它映射的源目录重叠")
                 continue
-            real_root = os.path.realpath(src_root)
-            directories: Dict[str, List[str]] = {}
-            unsafe: set = set()
-
-            for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
-                dirnames[:] = [
-                    d for d in dirnames
-                    if d not in excluded and not os.path.islink(os.path.join(dirpath, d))
-                ]
-                rel_dir = os.path.relpath(dirpath, src_root).replace(os.sep, "/")
-                if rel_dir == ".":
-                    rel_dir = ""
-                files: List[str] = []
-                for fn in filenames:
-                    full = os.path.join(dirpath, fn)
-                    rel = f"{rel_dir}/{fn}" if rel_dir else fn
-                    rel = rel.replace("\\", "/")
-                    files.append(rel)
-                    if os.path.islink(full) or not _is_under_root(real_root, full):
-                        unsafe.add(rel)
-                if files:
-                    directories[rel_dir] = files
-
+            pair_name = info["pair_name"]
+            src_root = info["src_root"]
+            real_root = info["real_root"]
+            directories = info["directories"]
             if not directories:
                 continue
-
-            def _key_of(rel: str) -> str:
-                return f"{pair_name}:{rel}"
-
-            def _strm_exists(rel: str) -> bool:
-                expected = self._strm_expected_path(_key_of(rel))
-                return bool(expected) and os.path.exists(expected)
-
-            def _key_blocked(rel: str) -> bool:
-                key = _key_of(rel)
-                return (key in pending or key in backfill or key in failed
-                        or key in suspects or key in watch)
-
-            def _is_ignored(rel: str) -> bool:
-                return bool(self._is_ignored(_key_of(rel)))
-
-            def _stable_ts(rel: str) -> float:
-                from . import _ingest_stamp as _stamp
-                try:
-                    return float(_stamp(os.path.join(src_root, rel)))
-                except OSError:
-                    return now_ts
 
             plan = _cleanup.plan_cleanup(
                 directories,
                 video_exts=video_exts,
-                strm_exists=_strm_exists,
-                key_blocked=_key_blocked,
-                is_ignored=_is_ignored,
-                stable_ts=_stable_ts,
+                strm_exists=info["strm_exists"],
+                key_blocked=info["key_blocked"],
+                is_ignored=info["is_ignored"],
+                stable_ts=info["stable_ts"],
                 now_ts=now_ts,
                 quiet_secs=_CLEANUP_QUIET_SECS,
-                unsafe_paths=unsafe,
+                unsafe_paths=info["unsafe"],
             )
             total_checked += sum(len(v) for v in directories.values())
             deleted_here = 0

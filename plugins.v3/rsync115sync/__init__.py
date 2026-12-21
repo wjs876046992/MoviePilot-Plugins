@@ -2227,6 +2227,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # 统一条目列表：一行一个文件 + state 字段（存储层早就统一了，
             # 这里把真相直接透给界面，见 `_api_get_items` 的说明）。
             {"path": "/items", "endpoint": self._api_get_items, "methods": ["GET"], "auth": "bear"},
+            # 待清理列表：实时推导（不落台账），只在进入标签/手动刷新时取数。
+            {"path": "/pending_cleanup", "endpoint": self._api_get_pending_cleanup, "methods": ["GET"], "auth": "bear"},
             # ⚠️ `/queue` 已于 v0.8.0 删除：界面与外部调用都已切到 `/items`
             # （按 `state` 过滤等价于旧 `/queue`），留着它只是同一事实的第二份
             # 取数路径。实测 grep 全仓已无调用方。
@@ -3309,6 +3311,46 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         except Exception as e:
             logger.debug(f"[Rsync115Sync] 台账概览读取失败（已忽略）: {e}")
             return {}
+
+    def _api_get_pending_cleanup(self, page: int = 1, page_size: int = 0):
+        """
+        待清理列表：实时推导、只读、服务端分页。
+
+        Pending-cleanup list: derived live from the source tree and existing
+        `.strm` files, read-only, paginated on the server.
+
+        不写台账、不落盘、不加入 5 秒状态轮询；只在用户进入「待清理」标签或
+        手动刷新时请求。`page_size<=0` 时返回全部条目（与 `/items` 的旧行为一致）。
+        """
+        try:
+            psize = int(page_size or 0)
+            pnum = max(1, int(page or 1))
+        except (TypeError, ValueError):
+            psize, pnum = 0, 1
+        try:
+            items = self._collect_pending_cleanup_items()
+        except Exception as e:
+            logger.debug(f"[Rsync115Sync] 待清理列表计算失败（已忽略）: {e}")
+            items = []
+        total = len(items)
+        if psize > 0:
+            pages = max(1, -(-total // psize))
+            pnum = min(pnum, pages)
+            start = (pnum - 1) * psize
+            items = items[start:start + psize]
+        else:
+            pages = 1
+            pnum = 1
+        return {
+            "success": True,
+            "data": {
+                "items": items,
+                "total": total,
+                "page": pnum,
+                "page_size": psize,
+                "pages": pages,
+            },
+        }
 
     def _api_get_items(self, state: str = "", page: int = 1, page_size: int = 0):
         """
