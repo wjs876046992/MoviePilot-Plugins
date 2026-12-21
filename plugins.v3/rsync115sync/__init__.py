@@ -256,7 +256,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     plugin_name = "115网盘同步助手"
     plugin_desc = "需依赖 CloudDrive2 (CD2) 将 115 网盘挂载到本地宿主机并映射至 MoviePilot 容器。专为 CD2 挂载 115 打造：支持入库 N 小时冷却后同步、双向对账审计、关键字查找入库重试与手机端交互指令。"
     plugin_icon = "mdi-cloud-sync"
-    plugin_version = "0.9.0"
+    plugin_version = "0.9.1"
     plugin_author = "HermanWu"
 
     # rsync 退出码语义见 constants.TOLERATED_EXIT_CODES（含逐码说明）
@@ -1463,6 +1463,20 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                     logger.info(f"[Rsync115Sync] ⏭ 扩展名未纳入同步白名单，跳过（{shown}）："
                                 f"{file_path}；如需同步请在配置页「同步的扩展名」中加入该扩展名")
             return ""
+
+        # 0 字节文件不是媒体：整理工具可能在下载未完成时就把同名文件落到源目录。
+        # 放进队列后，冷却到期时 rsync 会以 --size-only 判定「大小不同」，
+        # 把云端已有的正常文件覆盖成 0 字节。跳过而不是忽略 —— 文件补齐内容后
+        # ctime 刷新，会被下一次扫描重新发现并正常入队。
+        # A zero-byte file is not media: syncing it would overwrite the good
+        # cloud copy with an empty one. Skip (not ignore) so it can be re-ingested.
+        try:
+            if os.path.getsize(file_path) == 0:
+                counts["skipped"] += 1
+                logger.info(f"[Rsync115Sync] ⏭ 源文件为 0 字节（尚未写入完成），暂不入队: {file_path}")
+                return ""
+        except OSError:
+            pass
 
         rel_path = os.path.relpath(file_path, src_root)
         queue_key = f"{pair_name}:{rel_path}"

@@ -62,6 +62,37 @@ def _plugin(src_root, *, delay_hours=2.0, media_extensions="mkv,srt",
 # 基本入队
 # --------------------------------------------------------------------------
 
+def test_zero_byte_file_is_not_enqueued(tmp_path):
+    """整理工具在下载未完成时落下的 0 字节同名文件不得入队。
+
+    它不是媒体：同步上去会以 --size-only 判定「大小不同」而覆盖云端正常文件。
+    """
+    src = tmp_path / "TV"
+    src.mkdir()
+    (src / "S01E01.mkv").write_bytes(b"")
+
+    plugin = _plugin(str(src))
+    plugin._enqueue_ingest_paths([str(src / "S01E01.mkv")], source='', event_desc='test')
+
+    assert list(plugin._pending_queue) == []
+
+
+def test_zero_byte_file_is_enqueued_once_it_has_content(tmp_path):
+    """同一个文件补齐内容后（ctime 刷新）仍要能正常入队，不能被永久忽略。"""
+    src = tmp_path / "TV"
+    src.mkdir()
+    f = src / "S01E01.mkv"
+    f.write_bytes(b"")
+    plugin = _plugin(str(src))
+    plugin._enqueue_ingest_paths([str(f)], source='', event_desc='test')
+    assert list(plugin._pending_queue) == []
+
+    f.write_bytes(b"x" * 10)
+    plugin._enqueue_ingest_paths([str(f)], source='', event_desc='test')
+
+    assert list(plugin._pending_queue) == ["TV:S01E01.mkv"]
+
+
 def test_existing_media_file_is_enqueued(tmp_path):
     src = tmp_path / "TV"
     src.mkdir()
