@@ -1294,6 +1294,10 @@
           <div class="text-caption text-medium-emphasis mb-3">
             已确认上传成功（.strm 已生成）、等待后台清理的源文件。列表只读，清理仍由定时扫描自动执行。
           </div>
+          <div v-if="pendingCleanupError" class="empty-box d-flex flex-column align-center justify-center py-6 px-4 radius-lg text-center mb-3">
+            <v-icon size="28" color="error" class="mb-2">mdi-alert-circle-outline</v-icon>
+            <div class="text-caption font-weight-bold text-error wrap-anywhere">{{ pendingCleanupError }}</div>
+          </div>
           <div v-if="pendingCleanupItems.length" class="d-flex flex-column ga-2">
             <div v-for="item in pendingCleanupPaged.slice" :key="'pc-' + item.key" class="queue-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
               <div class="list-row-main overflow-hidden mr-sm-3 mr-0">
@@ -1366,7 +1370,7 @@
               </v-btn>
             </div>
           </div>
-          <div v-if="!pendingCleanupItems.length" class="empty-box d-flex flex-column align-center justify-center py-10 px-4 radius-lg text-center">
+          <div v-if="!pendingCleanupItems.length && !pendingCleanupError" class="empty-box d-flex flex-column align-center justify-center py-10 px-4 radius-lg text-center">
             <v-icon size="32" color="primary" class="mb-2">mdi-broom</v-icon>
             <div class="text-caption font-weight-bold text-medium-emphasis">当前没有待清理的文件</div>
             <div class="text-caption text-medium-emphasis mt-1">已确认上传成功、等待清理的源文件会出现在这里</div>
@@ -1473,6 +1477,7 @@ const watchingPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {
 const strmPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {}, done_total: 0 })
 const ignoredPageData = ref({ items: [], total: 0, page: 1, pages: 1 })
 const pendingCleanupPageData = ref({ items: [], total: 0, page: 1, pages: 1 })
+const pendingCleanupError = ref('')
 
 const globalStates = ref({})
 const doneTotal = ref(0)
@@ -2271,15 +2276,22 @@ async function fetchIgnoredPage() {
 }
 
 async function fetchPendingCleanupPage() {
-  const res = await props.api.get('plugin/Rsync115Sync/pending_cleanup', {
-    params: { page: pagePendingCleanup.value, page_size: PAGE_SIZE },
-  })
-  if (res && res.success && res.data) {
-    pendingCleanupPageData.value = res.data
-    if (res.data.page) {
-      pagePendingCleanup.value = res.data.page
-      jumpInputs.value.pending_cleanup = String(res.data.page)
+  try {
+    const res = await props.api.get('plugin/Rsync115Sync/pending_cleanup', {
+      params: { page: pagePendingCleanup.value, page_size: PAGE_SIZE },
+    })
+    if (res && res.success && res.data) {
+      pendingCleanupPageData.value = res.data
+      pendingCleanupError.value = ''
+      if (res.data.page) {
+        pagePendingCleanup.value = res.data.page
+        jumpInputs.value.pending_cleanup = String(res.data.page)
+      }
+    } else {
+      pendingCleanupError.value = res?.message || '待清理列表加载失败'
     }
+  } catch (e) {
+    pendingCleanupError.value = '待清理列表加载失败: ' + e.message
   }
 }
 

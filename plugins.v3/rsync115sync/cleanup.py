@@ -222,6 +222,7 @@ def pending_cleanup_items(
     quiet_secs: float = 0.0,
     unsafe_paths: Optional[Iterable[str]] = None,
     outer_block: str = "",
+    pair_block: str = "",
 ) -> List[Dict[str, Any]]:
     """
     把清理判定结果展开为「待清理」视频条目（只读、纯逻辑）。
@@ -231,15 +232,17 @@ def pending_cleanup_items(
     - 只列出视频文件，且其期望 `.strm` 已存在（即已确认上传成功）；
     - 目录级判定（不可清理原因 / 静默期 / 可清理）适用于该目录的直接视频，
       同目录的其它确认视频继承同一原因，不会出现「列表说可清理、扫描却不删」；
-    - `outer_block` 是外层清理闸门（同步中、节流、锁、路径重叠等），命中时
-      该映射的全部确认视频都显示 `blocked:<outer_block>`；
+    - `outer_block` 是临时外层闸门（同步中、节流、锁）：只覆盖原本可清理
+      （waiting_sweep）的条目，不掩盖目录级的永久阻塞原因与静默期倒计时；
+    - `pair_block` 是映射级永久阻塞（路径重叠）：命中时该映射全部确认视频都
+      显示 `blocked:<pair_block>`，优先于临时闸门；
     - 不产生任何持久化状态，调用方每次实时调用即可。
     """
     ext_set = {e.strip().lower() for e in (video_exts or ()) if str(e).strip()}
 
-    if outer_block:
-        state = f"{BLOCKED_PREFIX}{outer_block}"
-        reason = _PENDING_REASON_TEXT.get(outer_block, outer_block)
+    if pair_block:
+        state = f"{BLOCKED_PREFIX}{pair_block}"
+        reason = _PENDING_REASON_TEXT.get(pair_block, pair_block)
         items: List[Dict[str, Any]] = []
         for dir_key in sorted(directories):
             direct_videos = [f for f in (directories.get(dir_key) or [])
@@ -287,8 +290,12 @@ def pending_cleanup_items(
                 reason = _PENDING_REASON_TEXT.get(code, code)
                 wait_seconds = 0
         elif dir_key in planned_dirs:
-            state = STATE_WAITING_SWEEP
-            reason = _PENDING_REASON_TEXT[REASON_SWEEP]
+            if outer_block:
+                state = f"{BLOCKED_PREFIX}{outer_block}"
+                reason = _PENDING_REASON_TEXT.get(outer_block, outer_block)
+            else:
+                state = STATE_WAITING_SWEEP
+                reason = _PENDING_REASON_TEXT[REASON_SWEEP]
             wait_seconds = 0
         else:
             continue

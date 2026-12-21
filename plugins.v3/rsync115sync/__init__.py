@@ -2373,12 +2373,13 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         rules = getattr(self, "_ignored_rules", []) or []
         try:
             psize = int(page_size or 0)
+            pnum = max(1, int(page or 1))
         except (TypeError, ValueError):
             psize = 0
         if psize <= 0:
             return {"success": True, "data": rules}
         return {"success": True,
-                "data": self._paginate_items(rules, len(rules), page, page_size)}
+                "data": self._paginate_items(rules, len(rules), pnum, psize)}
 
     def _api_add_ignore(self, body: Dict[str, Any]):
         rule = (body or {}).get("rule", "").strip()
@@ -3331,8 +3332,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         try:
             items = self._collect_pending_cleanup_items()
         except Exception as e:
-            logger.debug(f"[Rsync115Sync] 待清理列表计算失败（已忽略）: {e}")
-            items = []
+            logger.warning(f"[Rsync115Sync] 待清理列表计算失败: {e}")
+            return {"success": False, "message": "待清理列表计算失败，请查看插件日志"}
         return {"success": True,
                 "data": self._paginate_items(items, len(items), page, page_size)}
 

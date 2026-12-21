@@ -41,7 +41,7 @@ cleanup = _load_cleanup()
 
 def _pending(dirs, *, strm=None, blocked=(), ignored=(), stable=None,
              unsafe=(), now=10000.0, quiet=3600.0, outer="",
-             video_exts=("mkv", "mp4")):
+             pair_block="", video_exts=("mkv", "mp4")):
     strm_set = set(strm or ())
     blocked_set = set(blocked or ())
     ignored_set = set(ignored or ())
@@ -57,6 +57,7 @@ def _pending(dirs, *, strm=None, blocked=(), ignored=(), stable=None,
         quiet_secs=quiet,
         unsafe_paths=set(unsafe or ()),
         outer_block=outer,
+        pair_block=pair_block,
     )
 
 
@@ -153,7 +154,7 @@ def test_ignored_video_and_unsafe_path_become_blocked_states():
 
 
 def test_outer_block_applies_to_all_confirmed_videos():
-    """外层闸门（同步中/节流/锁/路径重叠等）应用到该映射全部确认视频。"""
+    """外层临时闸门只覆盖原本可清理的确认视频。"""
     dirs = {"TV": ["TV/E01.mkv"], "Movie": ["Movie/M1.mkv"]}
     items = _pending(
         dirs,
@@ -163,6 +164,25 @@ def test_outer_block_applies_to_all_confirmed_videos():
     assert len(items) == 2
     assert {it["state"] for it in items} == {"blocked:sync_running"}
     assert {it["wait_seconds"] for it in items} == {0}
+
+
+def test_outer_block_does_not_mask_directory_or_pair_blockers():
+    """临时外层闸门不能掩盖目录级永久原因；pair_block 优先于 outer_block。"""
+    dirs = {"TV": ["TV/E01.mkv", "TV/E02.mkv"]}
+    items = _pending(
+        dirs,
+        strm={"TV/E01.mkv"},
+        outer="cleanup_throttled",
+    )
+    assert [it["state"] for it in items] == ["blocked:missing_strm"]
+
+    items2 = _pending(
+        {"TV": ["TV/E01.mkv"]},
+        strm={"TV/E01.mkv"},
+        outer="cleanup_throttled",
+        pair_block="path_overlap",
+    )
+    assert [it["state"] for it in items2] == ["blocked:path_overlap"]
 
 
 def test_non_video_files_are_never_listed_as_items():
@@ -426,3 +446,62 @@ def test_pending_cleanup_endpoint_is_registered_with_plain_signature():
     for p in sig.parameters.values():
         assert p.annotation in (int, "int")
         assert p.default is not inspect.Parameter.empty
+
+
+def test_ignored_endpoint_returns_bare_list_on_malformed_page(tmp_path):
+    """#10：/ignored 的 page 解析失败时保持旧契约（data 为裸列表）。"""
+    module = importlib.import_module("app.plugins.rsync115sync")
+    plugin = module.Rsync115Sync.__new__(module.Rsync115Sync)
+    plugin._ignored_rules = [{"rule": "x.mkv", "match": "exact"}]
+
+    res = plugin._api_get_ignored(page="abc", page_size=30)
+    assert res["success"] is True
+    assert isinstance(res["data"], list)
+    assert res["data"] == [{"rule": "x.mkv", "match": "exact"}]
+
+    res2 = plugin._api_get_ignored(page=1, page_size=30)
+    assert isinstance(res2["data"], dict)
+    assert res2["data"]["total"] == 1
+    assert res2["data"]["page"] == 1
+
+    res3 = plugin._api_get_ignored(page=1, page_size=0)
+    assert isinstance(res3["data"], list)
+
+
+def test_pending_cleanup_endpoint_reports_failure_instead_of_empty(tmp_path, monkeypatch):
+    """#2：推导失败时返回失败信封而不是 success + 空列表。"""
+    module = importlib.import_module("app.plugins.rsync115sync")
+    plugin = module.Rsync115Sync.__new__(module.Rsync115Sync)
+    plugin._sync_pairs = [{
+        "name": "电视剧", "src": str(tmp_path / "src"),
+        "dest": str(tmp_path / "dest"), "strm_dir": str(tmp_path / "strm"),
+        "pan_dir": "", "all_ext": False, "cleanup_source": True,
+    }]
+    plugin._exclude_patterns = []
+    plugin._media_extensions = "mkv"
+    plugin._ignored_rules = []
+    plugin._strm_watch = {}
+    plugin._strm_suspects = {}
+    plugin._pending_queue = {}
+    plugin._backfill_queue = []
+    plugin._failed_files = {}
+    plugin._is_running = False
+    plugin._retry_handoff_active = False
+    plugin._lock = threading.Lock()
+
+    def boom():
+        raise RuntimeError("boom")
+
+    plugin._collect_pending_cleanup_items = boom
+    res = plugin._api_get_pending_cleanup(page=1, page_size=30)
+    assert res["success"] is False
+    assert "boom" not in res.get("message", "")
+    assert res.get("data") is None
+
+    def walk_boom(*a, **kw):
+        raise OSError("denied")
+
+    plugin._collect_pending_cleanup_items = None
+    monkeypatch.setattr(module.os, "walk", walk_boom)
+    res2 = plugin._api_get_pending_cleanup(page=1, page_size=30)
+    assert res2["success"] is False

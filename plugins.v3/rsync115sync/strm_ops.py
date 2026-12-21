@@ -838,7 +838,7 @@ class StrmOpsMixin:
             block_reason = self._cleanup_pair_overlap_reason(pair, all_pairs)
             info, scanned_block = self._scan_cleanup_pair(
                 pair, all_pairs, excluded, now_ts,
-                collect_unsafe=not (outer_block or block_reason))
+                collect_unsafe=not block_reason)
             if info is None:
                 continue
             entries = _cleanup.pending_cleanup_items(
@@ -851,7 +851,8 @@ class StrmOpsMixin:
                 now_ts=now_ts,
                 quiet_secs=_CLEANUP_QUIET_SECS,
                 unsafe_paths=info["unsafe"],
-                outer_block=outer_block or scanned_block,
+                outer_block=outer_block,
+                pair_block=block_reason or scanned_block,
             )
             for entry in entries:
                 entry["pair"] = info["pair_name"]

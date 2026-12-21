@@ -265,22 +265,27 @@ const _hoisted_131 = {
 const _hoisted_132 = { key: 8 };
 const _hoisted_133 = {
   key: 0,
+  class: "empty-box d-flex flex-column align-center justify-center py-6 px-4 radius-lg text-center mb-3"
+};
+const _hoisted_134 = { class: "text-caption font-weight-bold text-error wrap-anywhere" };
+const _hoisted_135 = {
+  key: 1,
   class: "d-flex flex-column ga-2"
 };
-const _hoisted_134 = { class: "list-row-main overflow-hidden mr-sm-3 mr-0" };
-const _hoisted_135 = { class: "font-weight-bold text-body-2 wrap-anywhere" };
-const _hoisted_136 = { class: "text-caption text-medium-emphasis mt-0.5 wrap-anywhere" };
-const _hoisted_137 = { key: 0 };
-const _hoisted_138 = { class: "list-row-actions d-flex align-center flex-wrap ga-1 flex-shrink-0" };
-const _hoisted_139 = {
-  key: 1,
+const _hoisted_136 = { class: "list-row-main overflow-hidden mr-sm-3 mr-0" };
+const _hoisted_137 = { class: "font-weight-bold text-body-2 wrap-anywhere" };
+const _hoisted_138 = { class: "text-caption text-medium-emphasis mt-0.5 wrap-anywhere" };
+const _hoisted_139 = { key: 0 };
+const _hoisted_140 = { class: "list-row-actions d-flex align-center flex-wrap ga-1 flex-shrink-0" };
+const _hoisted_141 = {
+  key: 2,
   class: "pager-bar d-flex align-center justify-center flex-wrap ga-2 mt-3"
 };
-const _hoisted_140 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_141 = { class: "pager-jump d-flex align-center ga-1" };
-const _hoisted_142 = ["max"];
-const _hoisted_143 = {
-  key: 2,
+const _hoisted_142 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_143 = { class: "pager-jump d-flex align-center ga-1" };
+const _hoisted_144 = ["max"];
+const _hoisted_145 = {
+  key: 3,
   class: "empty-box d-flex flex-column align-center justify-center py-10 px-4 radius-lg text-center"
 };
 
@@ -388,6 +393,7 @@ const watchingPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {
 const strmPageData = ref({ items: [], total: 0, page: 1, pages: 1, states: {}, done_total: 0 });
 const ignoredPageData = ref({ items: [], total: 0, page: 1, pages: 1 });
 const pendingCleanupPageData = ref({ items: [], total: 0, page: 1, pages: 1 });
+const pendingCleanupError = ref('');
 
 const globalStates = ref({});
 const doneTotal = ref(0);
@@ -1185,15 +1191,22 @@ async function fetchIgnoredPage() {
 }
 
 async function fetchPendingCleanupPage() {
-  const res = await props.api.get('plugin/Rsync115Sync/pending_cleanup', {
-    params: { page: pagePendingCleanup.value, page_size: PAGE_SIZE },
-  });
-  if (res && res.success && res.data) {
-    pendingCleanupPageData.value = res.data;
-    if (res.data.page) {
-      pagePendingCleanup.value = res.data.page;
-      jumpInputs.value.pending_cleanup = String(res.data.page);
+  try {
+    const res = await props.api.get('plugin/Rsync115Sync/pending_cleanup', {
+      params: { page: pagePendingCleanup.value, page_size: PAGE_SIZE },
+    });
+    if (res && res.success && res.data) {
+      pendingCleanupPageData.value = res.data;
+      pendingCleanupError.value = '';
+      if (res.data.page) {
+        pagePendingCleanup.value = res.data.page;
+        jumpInputs.value.pending_cleanup = String(res.data.page);
+      }
+    } else {
+      pendingCleanupError.value = res?.message || '待清理列表加载失败';
     }
+  } catch (e) {
+    pendingCleanupError.value = '待清理列表加载失败: ' + e.message;
   }
 }
 
@@ -3760,34 +3773,49 @@ return (_ctx, _cache) => {
               : _createCommentVNode("", true),
             (currentTab.value === 'pending_cleanup')
               ? (_openBlock(), _createElementBlock("div", _hoisted_132, [
-                  _cache[246] || (_cache[246] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-3" }, " 已确认上传成功（.strm 已生成）、等待后台清理的源文件。列表只读，清理仍由定时扫描自动执行。 ", -1)),
-                  (pendingCleanupItems.value.length)
+                  _cache[247] || (_cache[247] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-3" }, " 已确认上传成功（.strm 已生成）、等待后台清理的源文件。列表只读，清理仍由定时扫描自动执行。 ", -1)),
+                  (pendingCleanupError.value)
                     ? (_openBlock(), _createElementBlock("div", _hoisted_133, [
+                        _createVNode(_component_v_icon, {
+                          size: "28",
+                          color: "error",
+                          class: "mb-2"
+                        }, {
+                          default: _withCtx(() => [...(_cache[230] || (_cache[230] = [
+                            _createTextVNode("mdi-alert-circle-outline", -1)
+                          ]))]),
+                          _: 1
+                        }),
+                        _createElementVNode("div", _hoisted_134, _toDisplayString(pendingCleanupError.value), 1)
+                      ]))
+                    : _createCommentVNode("", true),
+                  (pendingCleanupItems.value.length)
+                    ? (_openBlock(), _createElementBlock("div", _hoisted_135, [
                         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(pendingCleanupPaged.value.slice, (item) => {
                           return (_openBlock(), _createElementBlock("div", {
                             key: 'pc-' + item.key,
                             class: "queue-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2"
                           }, [
-                            _createElementVNode("div", _hoisted_134, [
-                              _createElementVNode("div", _hoisted_135, _toDisplayString(item.rel_path), 1),
-                              _createElementVNode("div", _hoisted_136, " 映射：" + _toDisplayString(item.pair) + " · 所在目录：" + _toDisplayString(item.dir || '（映射根目录）'), 1),
+                            _createElementVNode("div", _hoisted_136, [
+                              _createElementVNode("div", _hoisted_137, _toDisplayString(item.rel_path), 1),
+                              _createElementVNode("div", _hoisted_138, " 映射：" + _toDisplayString(item.pair) + " · 所在目录：" + _toDisplayString(item.dir || '（映射根目录）'), 1),
                               _createElementVNode("div", {
                                 class: _normalizeClass(["text-caption mt-0.5 wrap-anywhere", pendingCleanupIsBlocked(item) ? 'text-warning' : 'text-info'])
                               }, [
                                 _createTextVNode(_toDisplayString(pendingCleanupReasonText(item)) + " ", 1),
                                 (item.wait_seconds > 0)
-                                  ? (_openBlock(), _createElementBlock("span", _hoisted_137, " · " + _toDisplayString(pendingCleanupWaitText(item)), 1))
+                                  ? (_openBlock(), _createElementBlock("span", _hoisted_139, " · " + _toDisplayString(pendingCleanupWaitText(item)), 1))
                                   : _createCommentVNode("", true)
                               ], 2)
                             ]),
-                            _createElementVNode("div", _hoisted_138, [
+                            _createElementVNode("div", _hoisted_140, [
                               _createVNode(_component_v_chip, {
                                 size: "x-small",
                                 color: "success",
                                 variant: "tonal",
                                 class: "font-weight-bold"
                               }, {
-                                default: _withCtx(() => [...(_cache[230] || (_cache[230] = [
+                                default: _withCtx(() => [...(_cache[231] || (_cache[231] = [
                                   _createTextVNode("已确认", -1)
                                 ]))]),
                                 _: 1
@@ -3809,7 +3837,7 @@ return (_ctx, _cache) => {
                       ]))
                     : _createCommentVNode("", true),
                   (pendingCleanupPaged.value.pages > 1)
-                    ? (_openBlock(), _createElementBlock("div", _hoisted_139, [
+                    ? (_openBlock(), _createElementBlock("div", _hoisted_141, [
                         _createVNode(_component_v_btn, {
                           size: "small",
                           variant: "text",
@@ -3823,12 +3851,12 @@ return (_ctx, _cache) => {
                               start: "",
                               size: "16"
                             }, {
-                              default: _withCtx(() => [...(_cache[231] || (_cache[231] = [
+                              default: _withCtx(() => [...(_cache[232] || (_cache[232] = [
                                 _createTextVNode("mdi-page-first", -1)
                               ]))]),
                               _: 1
                             }),
-                            _cache[232] || (_cache[232] = _createTextVNode("首页 ", -1))
+                            _cache[233] || (_cache[233] = _createTextVNode("首页 ", -1))
                           ]),
                           _: 1
                         }, 8, ["disabled"]),
@@ -3845,17 +3873,17 @@ return (_ctx, _cache) => {
                               start: "",
                               size: "16"
                             }, {
-                              default: _withCtx(() => [...(_cache[233] || (_cache[233] = [
+                              default: _withCtx(() => [...(_cache[234] || (_cache[234] = [
                                 _createTextVNode("mdi-chevron-left", -1)
                               ]))]),
                               _: 1
                             }),
-                            _cache[234] || (_cache[234] = _createTextVNode("上一页 ", -1))
+                            _cache[235] || (_cache[235] = _createTextVNode("上一页 ", -1))
                           ]),
                           _: 1
                         }, 8, ["disabled"]),
-                        _createElementVNode("span", _hoisted_140, [
-                          _cache[235] || (_cache[235] = _createTextVNode(" 第 ", -1)),
+                        _createElementVNode("span", _hoisted_142, [
+                          _cache[236] || (_cache[236] = _createTextVNode(" 第 ", -1)),
                           _createElementVNode("strong", null, _toDisplayString(pendingCleanupPaged.value.page), 1),
                           _createTextVNode(" / " + _toDisplayString(pendingCleanupPaged.value.pages) + " 页 · 共 " + _toDisplayString(pendingCleanupPaged.value.total) + " 条（每页 " + _toDisplayString(PAGE_SIZE) + " 条） ", 1)
                         ]),
@@ -3868,12 +3896,12 @@ return (_ctx, _cache) => {
                           onClick: _cache[40] || (_cache[40] = $event => (goToPage('pending_cleanup', pendingCleanupPaged.value.pageRef, pendingCleanupPaged.value.page + 1, pendingCleanupPaged.value.pages)))
                         }, {
                           default: _withCtx(() => [
-                            _cache[237] || (_cache[237] = _createTextVNode(" 下一页", -1)),
+                            _cache[238] || (_cache[238] = _createTextVNode(" 下一页", -1)),
                             _createVNode(_component_v_icon, {
                               end: "",
                               size: "16"
                             }, {
-                              default: _withCtx(() => [...(_cache[236] || (_cache[236] = [
+                              default: _withCtx(() => [...(_cache[237] || (_cache[237] = [
                                 _createTextVNode("mdi-chevron-right", -1)
                               ]))]),
                               _: 1
@@ -3890,12 +3918,12 @@ return (_ctx, _cache) => {
                           onClick: _cache[41] || (_cache[41] = $event => (goToPage('pending_cleanup', pendingCleanupPaged.value.pageRef, pendingCleanupPaged.value.pages, pendingCleanupPaged.value.pages)))
                         }, {
                           default: _withCtx(() => [
-                            _cache[239] || (_cache[239] = _createTextVNode(" 末页", -1)),
+                            _cache[240] || (_cache[240] = _createTextVNode(" 末页", -1)),
                             _createVNode(_component_v_icon, {
                               end: "",
                               size: "16"
                             }, {
-                              default: _withCtx(() => [...(_cache[238] || (_cache[238] = [
+                              default: _withCtx(() => [...(_cache[239] || (_cache[239] = [
                                 _createTextVNode("mdi-page-last", -1)
                               ]))]),
                               _: 1
@@ -3903,8 +3931,8 @@ return (_ctx, _cache) => {
                           ]),
                           _: 1
                         }, 8, ["disabled"]),
-                        _createElementVNode("div", _hoisted_141, [
-                          _cache[241] || (_cache[241] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "跳至", -1)),
+                        _createElementVNode("div", _hoisted_143, [
+                          _cache[242] || (_cache[242] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "跳至", -1)),
                           _withDirectives(_createElementVNode("input", {
                             "onUpdate:modelValue": _cache[42] || (_cache[42] = $event => ((jumpInputs.value.pending_cleanup) = $event)),
                             type: "number",
@@ -3912,10 +3940,10 @@ return (_ctx, _cache) => {
                             max: pendingCleanupPaged.value.pages,
                             class: "pager-jump-input",
                             onKeyup: _cache[43] || (_cache[43] = _withKeys($event => (goToPage('pending_cleanup', pendingCleanupPaged.value.pageRef, jumpInputs.value.pending_cleanup, pendingCleanupPaged.value.pages)), ["enter"]))
-                          }, null, 40, _hoisted_142), [
+                          }, null, 40, _hoisted_144), [
                             [_vModelText, jumpInputs.value.pending_cleanup]
                           ]),
-                          _cache[242] || (_cache[242] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "页", -1)),
+                          _cache[243] || (_cache[243] = _createElementVNode("span", { class: "text-caption text-medium-emphasis" }, "页", -1)),
                           _createVNode(_component_v_btn, {
                             size: "x-small",
                             variant: "tonal",
@@ -3924,7 +3952,7 @@ return (_ctx, _cache) => {
                             class: "pager-btn",
                             onClick: _cache[44] || (_cache[44] = $event => (goToPage('pending_cleanup', pendingCleanupPaged.value.pageRef, jumpInputs.value.pending_cleanup, pendingCleanupPaged.value.pages)))
                           }, {
-                            default: _withCtx(() => [...(_cache[240] || (_cache[240] = [
+                            default: _withCtx(() => [...(_cache[241] || (_cache[241] = [
                               _createTextVNode(" 跳转 ", -1)
                             ]))]),
                             _: 1
@@ -3932,20 +3960,20 @@ return (_ctx, _cache) => {
                         ])
                       ]))
                     : _createCommentVNode("", true),
-                  (!pendingCleanupItems.value.length)
-                    ? (_openBlock(), _createElementBlock("div", _hoisted_143, [
+                  (!pendingCleanupItems.value.length && !pendingCleanupError.value)
+                    ? (_openBlock(), _createElementBlock("div", _hoisted_145, [
                         _createVNode(_component_v_icon, {
                           size: "32",
                           color: "primary",
                           class: "mb-2"
                         }, {
-                          default: _withCtx(() => [...(_cache[243] || (_cache[243] = [
+                          default: _withCtx(() => [...(_cache[244] || (_cache[244] = [
                             _createTextVNode("mdi-broom", -1)
                           ]))]),
                           _: 1
                         }),
-                        _cache[244] || (_cache[244] = _createElementVNode("div", { class: "text-caption font-weight-bold text-medium-emphasis" }, "当前没有待清理的文件", -1)),
-                        _cache[245] || (_cache[245] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-1" }, "已确认上传成功、等待清理的源文件会出现在这里", -1))
+                        _cache[245] || (_cache[245] = _createElementVNode("div", { class: "text-caption font-weight-bold text-medium-emphasis" }, "当前没有待清理的文件", -1)),
+                        _cache[246] || (_cache[246] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mt-1" }, "已确认上传成功、等待清理的源文件会出现在这里", -1))
                       ]))
                     : _createCommentVNode("", true)
                 ]))
@@ -3961,6 +3989,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ffae7be7"]]);
+const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-abc2e200"]]);
 
 export { App as default };

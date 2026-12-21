@@ -60,6 +60,7 @@ def test_pending_cleanup_tab_has_list_empty_state_and_pager():
     assert "pendingCleanupPaged.slice" in body
     assert "pendingCleanupPaged.pages > 1" in body
     assert "当前没有待清理的文件" in body
+    assert "pendingCleanupError" in body
     assert "pendingCleanupItems.length" in body
     for label in ("首页", "末页", "上一页", "下一页", "跳至"):
         assert label in body
@@ -113,13 +114,16 @@ def test_pending_cleanup_fetch_only_on_tab_enter_and_manual_refresh():
     src = _source()
     assert "function fetchPendingCleanupPage()" in src
     assert "plugin/Rsync115Sync/pending_cleanup" in src
+    assert "pendingCleanupError.value" in src
     assert ("else if (currentTab.value === 'pending_cleanup') {\n"
             "    if (!skipPendingCleanup) await fetchPendingCleanupPage()") in src
     assert "async function fetchTabItems(skipPendingCleanup = false)" in src
     # 状态轮询必须带 fromPoll，且只有显式 true 才跳过待清理取数
     assert "async function fetchStatus(fromPoll = false)" in src
     assert "await fetchTabItems(fromPoll === true)" in src
-    assert "setInterval(() => fetchStatus(true), pollMs)" in src
+    assert src.count("setInterval(() => fetchStatus(true), pollMs)") == 2
+    calls = re.findall(r"setInterval\(([^,]*),", src)
+    assert calls and all(c.strip() == "() => fetchStatus(true)" for c in calls)
     assert "setInterval(fetchStatus," not in src
 
 
