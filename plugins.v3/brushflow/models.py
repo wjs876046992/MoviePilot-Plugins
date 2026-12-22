@@ -66,6 +66,7 @@ class BrushTaskPayload(BaseModel):
     dynamic_delete_scope: Literal["task", "global", "downloader"] = "task"
     del_no_free: bool = False
     qb_category: Optional[str] = None
+    qb_auto_tmm: bool = False
     site_hr_active: bool = False
     site_skip_tips: bool = False
     rss_support: bool = False

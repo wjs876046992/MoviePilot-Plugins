@@ -94,6 +94,7 @@ TASK_CONFIG_FIELDS = (
     "dynamic_delete_scope",
     "del_no_free",
     "qb_category",
+    "qb_auto_tmm",
     "site_hr_active",
     "site_skip_tips",
     "rss_support",
@@ -217,6 +218,7 @@ class BrushTaskConfig:
         self.dynamic_delete_scope = scope
         self.del_no_free = bool(config.get("del_no_free", False)) if self.freeleech in {"free", "2xfree"} else False
         self.qb_category = self._clean_text(config.get("qb_category"))
+        self.qb_auto_tmm = bool(config.get("qb_auto_tmm", False))
         self.site_hr_active = bool(config.get("site_hr_active", False))
         self.site_skip_tips = bool(config.get("site_skip_tips", False))
         self.rss_support = bool(config.get("rss_support", False))
@@ -1309,7 +1311,7 @@ class BrushFlow(_PluginBase):
             if not site.get("public")
         ]
         downloader_options = [
-            {"title": item.name, "value": item.name}
+            {"title": item.name, "value": item.name, "type": item.type}
             for item in DownloaderHelper().get_configs().values()
         ]
         return {
@@ -3537,6 +3539,7 @@ class BrushFlow(_PluginBase):
             torrent_hash = downloader.get_torrent_id_by_tag(tags=random_tag)
             if not torrent_hash:
                 logger.error(f"刷流任务 [{task.name}] 获取种子 Hash 失败")
+            self.__qb_set_auto_tmm(downloader, torrent_hash, task.qb_auto_tmm)
             return torrent_hash
         if downloader_helper.is_downloader("transmission", service=service):
             if isinstance(torrent_content, str) and not torrent_content.startswith("magnet"):
@@ -3561,6 +3564,18 @@ class BrushFlow(_PluginBase):
                 )
             return added_torrent.hashString
         return None
+
+    def __qb_set_auto_tmm(self, downloader: Any, torrent_hash: Optional[str], enabled: bool) -> None:
+        """按任务开关显式设置 qBittorrent 自动 Torrent 管理，失败只记警告"""
+        if not downloader or not getattr(downloader, "qbc", None) or not torrent_hash:
+            return
+        try:
+            downloader.qbc.torrents_set_auto_management(
+                enable=bool(enabled),
+                torrent_hashes=[torrent_hash],
+            )
+        except Exception as err:
+            logger.warning(f"设置自动 Torrent 管理失败：{str(err)}")
 
     def __qb_torrents_reannounce(self, torrent_hashes: List[str]) -> None:
         """删除 qBittorrent 种子前强制重新汇报 Tracker"""
