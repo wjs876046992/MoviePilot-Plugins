@@ -45,6 +45,38 @@ def test_encrypt_decrypt_roundtrip(helper):
     assert helper.decrypt(enc, b"0123456789abcdef") == original
 
 
+# 由 pycryptodome 实现生成的固定向量（盐固定为 bytes(range(8, 16))，密钥为 0-9）：
+# AES 实现换成宿主自带的 cryptography 后，输出必须与这些密文逐字节一致，
+# 否则已写入 CookieCloud 的存量数据会解不开。
+_REFERENCE_KEY = b"0123456789abcdef"
+_REFERENCE_SALT = bytes(range(8, 16))
+_REFERENCE_VECTORS = [
+    ("empty", b"", "U2FsdGVkX18ICQoLDA0ODxd1b/VEYFJ4cYr/nub+QT8="),
+    ("short", b"hello", "U2FsdGVkX18ICQoLDA0OD9esdMU13HpZ33SdX+usDi4="),
+    ("exact16", b"0123456789abcdef",
+     "U2FsdGVkX18ICQoLDA0OD0/idfJitndJEkZqDs/g5mKgFWWM1ErbF2B50S9u7yBi"),
+    ("exact32", b"0123456789abcdef0123456789abcdef",
+     "U2FsdGVkX18ICQoLDA0OD0/idfJitndJEkZqDs/g5mJ9AMaEHLUgfMZjczGI/QGjN9JOwQzv6A4R0yq1iuIJQw=="),
+    ("json", b'{"cookie_data":{"work.weixin.qq.com":[{"name":"wwrtx.sid","value":"abc"}]}}',
+     "U2FsdGVkX18ICQoLDA0OD2zJsFlOkL9s7bq0pOnvHO43p9rwRtJwMHrhPDpH/ewA4t73rGxG8rGXizFdMmtd0tt+a8imuY5eJQvx57ZdFPE/EEz6fUnNzW1Vn1xOO4ze"),
+    ("utf8", '{"cookie_data":{"x":[{"name":"k","value":"企微中文值"}]}}'.encode(),
+     "U2FsdGVkX18ICQoLDA0OD2zJsFlOkL9s7bq0pOnvHO6wtNbN5YVOXyhXcVN4kLII/Y+yFYzUBdhqYRA5IAd4lqGFkL2q7O7uK4UJV7DUUNY="),
+]
+
+
+@pytest.mark.parametrize("name, plaintext, ciphertext", _REFERENCE_VECTORS, ids=[v[0] for v in _REFERENCE_VECTORS])
+def test_encrypt_matches_pycryptodome_reference(helper, monkeypatch, name, plaintext, ciphertext):
+    """加密输出必须与原 pycryptodome 实现逐字节一致"""
+    monkeypatch.setattr(helper.os, "urandom", lambda n: _REFERENCE_SALT[:n])
+    assert helper.encrypt(plaintext, _REFERENCE_KEY) == ciphertext.encode()
+
+
+@pytest.mark.parametrize("name, plaintext, ciphertext", _REFERENCE_VECTORS, ids=[v[0] for v in _REFERENCE_VECTORS])
+def test_decrypt_pycryptodome_ciphertext(helper, name, plaintext, ciphertext):
+    """原 pycryptodome 实现写出的密文必须仍能解开"""
+    assert helper.decrypt(ciphertext.encode(), _REFERENCE_KEY) == plaintext
+
+
 def test_decrypt_with_wrong_key_does_not_return_plaintext(helper):
     """错误密钥不应还原出原文（可能抛异常，也可能得到乱码——两者都算未泄漏）"""
     original = b'{"cookie_data":{"x":[{"name":"wwrtx.sid","value":"secret"}]}}'
