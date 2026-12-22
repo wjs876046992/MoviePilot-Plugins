@@ -6,8 +6,7 @@ import base64
 import hashlib
 import asyncio
 from typing import Dict, Any
-from Crypto import Random
-from Crypto.Cipher import AES
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 import aiohttp
 
@@ -51,20 +50,25 @@ def bytes_to_key(data: bytes, salt: bytes, output=48) -> bytes:
     return final_key[:output]
 
 
+def _aes_cbc(key: bytes, iv: bytes) -> Cipher:
+    """构造 CookieCloud 使用的 AES-256-CBC 密码器"""
+    return Cipher(algorithms.AES(key), modes.CBC(iv))
+
+
 def encrypt(message: bytes, passphrase: bytes) -> bytes:
     """
     CryptoJS 加密原文
 
     This is a modified copy of https://stackoverflow.com/questions/36762098/how-to-decrypt-password-from-javascript-cryptojs-aes-encryptpassword-passphras
     """
-    salt = Random.new().read(8)
+    salt = os.urandom(8)
     key_iv = bytes_to_key(passphrase, salt, 32 + 16)
     key = key_iv[:32]
     iv = key_iv[32:]
-    aes = AES.new(key, AES.MODE_CBC, iv)
+    encryptor = _aes_cbc(key, iv).encryptor()
     length = 16 - (len(message) % 16)
     data = message + (chr(length) * length).encode()
-    return base64.b64encode(b"Salted__" + salt + aes.encrypt(data))
+    return base64.b64encode(b"Salted__" + salt + encryptor.update(data) + encryptor.finalize())
 
 
 def decrypt(encrypted: bytes, passphrase: bytes) -> bytes:
@@ -80,8 +84,8 @@ def decrypt(encrypted: bytes, passphrase: bytes) -> bytes:
     salt = data[8:16]
     body = data[16:]
     key_iv = bytes_to_key(passphrase, salt, 32 + 16)
-    aes = AES.new(key_iv[:32], AES.MODE_CBC, key_iv[32:])
-    plain = aes.decrypt(body)
+    decryptor = _aes_cbc(key_iv[:32], key_iv[32:]).decryptor()
+    plain = decryptor.update(body) + decryptor.finalize()
     if not plain:
         return b""
     pad_len = plain[-1]

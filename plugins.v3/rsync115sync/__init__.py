@@ -9,8 +9,9 @@ import traceback
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core.event import Event, EventType, eventmanager
-from app.plugins import _PluginBase
+from app.sdk.events import Event, eventmanager
+from app.sdk.plugin import _PluginBase
+from app.schemas.types import EventType
 from app.sdk.logging import logger
 from apscheduler.triggers.cron import CronTrigger
 
@@ -33,7 +34,7 @@ except Exception:  # pragma: no cover - 兼容旧宿主
 # 而用户已经在看板上点过按钮，无从判断是「没装」还是「装了没生效」。
 # Plugin manager, used to check whether the strm helper plugin is actually running.
 try:
-    from app.sdk.plugins import PluginManager as _PluginManager
+    from app.sdk.plugin import PluginManager as _PluginManager
 except Exception:  # pragma: no cover - 兼容旧宿主
     _PluginManager = None
 

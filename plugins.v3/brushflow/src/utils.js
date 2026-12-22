@@ -42,6 +42,7 @@ export const taskDefaults = {
   dynamic_delete_scope: 'task',
   del_no_free: false,
   qb_category: null,
+  qb_auto_tmm: false,
   site_hr_active: false,
   site_skip_tips: false,
   rss_support: false,

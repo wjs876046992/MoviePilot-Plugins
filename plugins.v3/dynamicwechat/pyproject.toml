@@ -11,12 +11,13 @@ authors = [{ name = "RamenRa" }]
 # 本机暂时拿不到 key，实例侧已用 UV_CONSTRAINT 固定 cloakbrowser>=0.6,<0.7。
 # 这里只声明下限、不写上界：写上界会让宿主预检在实例装不到指定版本时
 # 直接拒绝加载插件（"当前为 0.7.x，插件要求 <0.7"），而下限足够保证 API 可用。
-# pycryptodome: CookieCloud 端对端加密的 AES 实现（Crypto.Random / Crypto.Cipher.AES）
+# CookieCloud 端到端加密的 AES 由宿主自带的 cryptography 实现，不在此声明：
+# pycryptodome 未发布 cp314t（自由线程）wheel，声明后依赖安装门禁会在无 C
+# 编译器的环境里从源码编译失败。
 dependencies = [
     "aiohttp>=3.9",
     "pytz>=2023.3",
     "cloakbrowser>=0.6",
-    "pycryptodome>=3.19",
 ]
 requires-python = ">=3.14"
 
