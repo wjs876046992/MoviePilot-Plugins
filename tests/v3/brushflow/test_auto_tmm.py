@@ -5,12 +5,28 @@
 和 Transmission 下载不受影响。
 """
 
+import shutil
+import subprocess
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
+import pytest
+
 from app.plugins.brushflow import BrushFlow, BrushTaskConfig
 from app.plugins.brushflow.models import BrushTaskPayload
+
+
+def _repo_root():
+    """向上定位包含 plugins.v3/brushflow 的仓库根目录。"""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "plugins.v3" / "brushflow").is_dir():
+            return parent
+    raise RuntimeError("repo root not found")
+
+
+PLUGIN_DIR = _repo_root() / "plugins.v3" / "brushflow"
 
 
 def _make_task(config=None):
@@ -211,3 +227,53 @@ def test_status_downloader_options_include_type():
         {"title": "qb", "value": "qb", "type": "qbittorrent"},
         {"title": "tr", "value": "tr", "type": "transmission"},
     ]
+
+
+def _editor_source():
+    """读取任务编辑器源码。"""
+    return (PLUGIN_DIR / "src" / "components" / "TaskEditorDialog.vue").read_text(encoding="utf-8")
+
+
+def test_editor_has_auto_tmm_switch_and_hints():
+    """任务编辑器下载器适配区含开关、分类说明与未填分类警告。"""
+    src = _editor_source()
+    assert 'v-model="localTask.qb_auto_tmm"' in src
+    assert "自动 Torrent 管理" in src
+    assert "已开启但未填写 qBittorrent 分类：将使用 qBittorrent 默认保存路径。" in src
+    assert "的保存路径管理新种子，任务「保存目录」不再生效。" in src
+
+
+def test_editor_disables_switch_for_non_qbittorrent():
+    """非 qBittorrent 下载器时开关置灰并显示仅 qBittorrent 生效。"""
+    src = _editor_source()
+    assert ':disabled="!isQbittorrent"' in src
+    assert "仅 qBittorrent 下载器生效" in src
+    assert "selected?.type === 'qbittorrent'" in src
+
+
+def test_save_path_hint_lives_under_save_path_field():
+    """首屏保存目录字段下方按 qb_auto_tmm 显示提示。"""
+    src = _editor_source()
+    field_start = src.find('<VTextField v-model="localTask.save_path"')
+    hint_pos = src.find("自动 Torrent 管理已开启，此目录对本任务新种子不再生效")
+    assert field_start > 0
+    assert hint_pos > field_start
+    assert hint_pos - field_start < 600
+    assert 'v-if="localTask.qb_auto_tmm && isQbittorrent"' in src[field_start:hint_pos]
+
+
+def test_task_defaults_and_normalize_keep_auto_tmm_boolean():
+    """taskDefaults 含 qb_auto_tmm: false，normalizeTask 后保持布尔值。"""
+    utils_path = PLUGIN_DIR / "src" / "utils.js"
+    assert "qb_auto_tmm: false" in utils_path.read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("JS 行为测试需要 Node.js")
+    script = '''
+import assert from 'node:assert/strict';
+const { taskDefaults, normalizeTask } = await import(process.argv[1]);
+assert.equal(taskDefaults.qb_auto_tmm, false);
+assert.equal(normalizeTask({ ...taskDefaults, qb_auto_tmm: true }).qb_auto_tmm, true);
+assert.equal(normalizeTask({ ...taskDefaults, qb_auto_tmm: false }).qb_auto_tmm, false);
+'''
+    subprocess.run([node, "--input-type=module", "-e", script, utils_path.as_uri()], check=True)
