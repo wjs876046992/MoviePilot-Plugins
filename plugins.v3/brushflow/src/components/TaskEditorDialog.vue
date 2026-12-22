@@ -78,19 +78,17 @@ const scopeUnavailableHint = computed(() => {
   return '该下载器未单独设置动态删种阈值，本任务实际仍按条件删除。'
 })
 
-// 自动 Torrent 管理是 qBittorrent 专属能力：按所选下载器的类型决定开关是否可用
 const isQbittorrent = computed(() => {
   const selected = (props.downloaders || []).find(item => (item.value ?? item.title) === localTask.value.downloader)
   return selected?.type === 'qbittorrent'
 })
-// 开关开启且下载器为 qBittorrent 时给出状态说明；未填分类时提示将使用默认保存路径
+const autoTmmCategory = computed(() => String(localTask.value.qb_category || '').trim())
 const autoTmmHint = computed(() => {
   if (!localTask.value.qb_auto_tmm || !isQbittorrent.value) return ''
-  const category = String(localTask.value.qb_category || '').trim()
-  if (!category) return '已开启但未填写 qBittorrent 分类：将使用 qBittorrent 默认保存路径。'
-  return `已开启：qBittorrent 按分类「${category}」的保存路径管理新种子，任务「保存目录」不再生效。`
+  if (!autoTmmCategory.value) return '已开启但未填写 qBittorrent 分类：将使用 qBittorrent 默认保存路径。'
+  return `已开启：qBittorrent 按分类「${autoTmmCategory.value}」的保存路径管理新种子，任务「保存目录」不再生效。`
 })
-const autoTmmWarning = computed(() => !String(localTask.value.qb_category || '').trim())
+const autoTmmWarning = computed(() => !autoTmmCategory.value)
 
 // 每次打开弹窗都从服务端任务快照重新创建本地草稿。
 watch(
