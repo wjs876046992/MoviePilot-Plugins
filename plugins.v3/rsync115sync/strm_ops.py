@@ -21,7 +21,8 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core.event import Event, EventType, eventmanager
+from app.sdk.events import Event, eventmanager
+from app.schemas.types import EventType
 from app.sdk.logging import logger
 
 # 宿主插件管理器：绑定由组合根（__init__.py）注入（见其导入区说明），

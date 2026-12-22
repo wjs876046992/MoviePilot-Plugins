@@ -23,7 +23,8 @@ import time
 import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.core.event import Event, EventType, eventmanager
+from app.sdk.events import Event, eventmanager
+from app.schemas.types import EventType
 from app.sdk.logging import logger
 
 from .constants import (
