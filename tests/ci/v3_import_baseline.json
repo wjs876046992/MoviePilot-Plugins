@@ -146,6 +146,10 @@
     "wpushmsg": {
       "app.plugins._PluginBase": 1,
       "app.schemas.types.NotificationType": 1
+    },
+    "watchsync": {
+      "app.plugins._PluginBase": 1,
+      "app.sdk.plugins": 1
     }
   },
   "host_data_access": {
