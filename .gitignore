@@ -179,3 +179,6 @@ scripts/update_rsync115sync.sh
 # ⚠️ 必须带点：`testhost/` 匹配不到 `.testhost/`，我差点把桩文件提交进去。
 .testhost/
 testhost/
+
+# 本地 Claude Code 配置与 agent 记忆，不纳入版本控制
+.claude/
