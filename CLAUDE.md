@@ -17,34 +17,45 @@ globals, and import-time side effects as process-wide concerns.
 ## Fork and Upstream Sync
 
 This working copy is a **fork** of upstream `jxxghp/MoviePilot-Plugins` (`origin` = the personal
-fork). The upstream remote is **not necessarily configured locally** — in this working copy
-`git remote -v` shows only `origin`, but a locally cached `refs/remotes/upstream/main` ref survives
-from the sync workflow. `.github/workflows/sync-upstream.yml` merges `upstream/main` into `main`
-on a daily schedule (and on `workflow_dispatch`): a clean merge auto-pushes to `main`; a conflicted
+fork). The `upstream` remote is configured locally (`https://github.com/jxxghp/MoviePilot-Plugins.git`);
+run `git fetch upstream` before comparing against `upstream/main`. `.github/workflows/sync-upstream.yml`
+merges `upstream/main` into `main` on a daily schedule (and on `workflow_dispatch`): a clean merge auto-pushes to `main`; a conflicted
 merge aborts, force-pushes a `sync-upstream` branch, and opens/refreshes a PR for manual resolution
 (needs the `SYNC_TOKEN` secret — without it the run errors and prints a compare link instead).
 
 Implications when editing:
 
-- Upstream merges are performed by that workflow, not by hand. Keep fork-local changes tidy so they
+- Upstream merges are performed by that workflow, not by hand. Keep local changes tidy so they
   do not fight the merge. The workflow's own comment names `package.v2.json` and the `traktcleaner`
   plugin as frequent conflict points (files both sides have edited).
-- **Fork-local plugins** exist that upstream does not have: V3 `Rsync115Sync`, `WatchSync` and
-  `P115StrmHelper` (the last bundles offline cp314 wheels in `wheels/`, a path that is gitignored
-  globally but force-included just for that plugin). A second category is **shared plugins the fork
-  has diverged from**: `BrushFlow` exists upstream (v6.1.4) but
-  this fork is far ahead (v6.4.14), and V2 `plugins.v2/crossseed` carries a local Passkey-parsing fix.
-  Develop them freely, but never assume upstream shares your state — an upstream merge will not supply
-  fork-only index entries, nor carry the fork's newer `BrushFlow` entry or V2 custom logic. Fork-local
-  non-merge commit totals drift upward as work continues; run
+- **Self-developed plugins** (no upstream; written by the owner with AI assistance): V3 `Rsync115Sync`
+  and `WatchSync`. Develop them freely.
+- **Secondary development (二次开发) of upstream plugins**: each one has its own upstream. **Before any
+  change to one of these plugins, sync it with that upstream's latest code first** (fetch and compare,
+  rather than developing on a stale base). Do not assume they come from `jxxghp`.
+  - V3 `P115StrmHelper`: upstream `DDSRem-Dev/MoviePilot-Plugins` (<https://github.com/DDSRem-Dev/MoviePilot-Plugins>).
+    It shares no git history with that upstream, so updates are made by porting a directory diff rather
+    than by merge. The baseline tag, sync procedure, and frontend layout difference (upstream
+    `frontend.v3/p115strmhelper/` versus inline `plugins.v3/p115strmhelper/src/` here) are in
+    `plugins.v3/p115strmhelper/DEVELOPMENT.md` §6. It also bundles offline cp314 wheels in `wheels/`, a path
+    that is gitignored globally but force-included just for that plugin.
+  - V3 `UpdateWeChatIp` (企业微信 IP 更新): upstream `thshu/MoviePilot-Plugins`
+    (<https://github.com/thshu/MoviePilot-Plugins>). Index authors are 书小白 and iamchq. The upstream is
+    updated infrequently, so check its latest code before each change.
+- **Shared with jxxghp's upstream, with local changes**: V3 `BrushFlow` (upstream is jxxghp's
+  `MoviePilot-Plugins`, reached via the `upstream` remote; sync from `upstream/main`; index authors are
+  jxxghp, InfinityPacer and Seed680; the index version is the live reference). V2 `plugins.v2/crossseed`
+  carries a local Passkey-parsing fix. An upstream merge will not supply fork-only index entries or V2
+  custom logic.
+  Non-merge commit totals for the fork-owned plugins drift upward as work continues; run
   `git log --oneline --no-merges -- plugins.v3/<id> | wc -l` for the live count
   rather than trusting a number here (at the time of writing `Rsync115Sync` dominates by far, then
   `ClashRuleProvider`, `IMDbSource`, `BrushFlow`).
   V2 `plugins.v2/autosignin` is **no longer** in this category: its local FlareSolverr bypass and
   debug page dump were reverted to upstream (commit `3f2f942`), because 观众 closed sign-in and the
   host (v3.2.6) loads `plugins.v3/autosignin` anyway (`package.v2.json` gates it at `<=3.1.5`).
-  Do not reintroduce fork-local changes there; keep the directory byte-identical to upstream.
-  Because `BrushFlow` and `P115StrmHelper` live in `package.v3.json`, upstream edits to the shared index
+  Do not reintroduce custom changes there; keep the directory byte-identical to upstream.
+  Because `BrushFlow` lives in `package.v3.json`, upstream edits to the shared index
   files can conflict there too, not only in `package.v2.json`. In practice the two index files conflict on
   nearly every sync, and a reliable resolution is a **structural merge** — per key take the higher
   `version`, union the `history` entries, re-sort descending — rather than hand-picking hunks, because
@@ -138,7 +149,9 @@ suffixes, and do **not** work around it by inventing a separate alpha flag field
 
 Tests need the MoviePilot backend. Default location is a sibling directory `../MoviePilot` (workspace
 layout) or set `MOVIEPILOT_BACKEND_PATH`. Always use the backend's venv interpreter
-(`../MoviePilot/.venv/bin/python`) — never a separate environment.
+(`../MoviePilot/.venv/bin/python`). `tests/README.md` writes the same interpreter as
+`<workspace>/.venv/bin/python`; any venv works if it has the backend's dependencies installed, but a
+plain system `python3` does not.
 
 > ⚠️ If neither the backend nor `pytest` is available (fresh clone, no sibling), the full suite
 > **cannot** run. Do **not** report "all tests pass" in that state. Two honest options: build a
@@ -192,7 +205,7 @@ git config core.hooksPath .githooks
 
 # Single plugin, or a single test (backend environment)
 ../MoviePilot/.venv/bin/python -m pytest tests/v3/rsync115sync
-../MoviePilot/.venv/bin/python -m pytest tests/v3/rsync115sync/test_plugin.py::test_name
+../MoviePilot/.venv/bin/python -m pytest tests/v3/rsync115sync/test_auto_retry.py::test_new_failure_starts_at_zero_count
 
 # Fast syntax-only check (works without backend, plain python3 is fine)
 python3 -m py_compile plugins.v3/<plugin_id>/__init__.py
@@ -241,15 +254,15 @@ git diff --check                 # whitespace check; recommended before commit (
 ```
 
 `.githooks/pre-push` runs the strict version gate on touched plugins, the federation CSS gate, and
-a read-only check that warns if local `HEAD` is behind `upstream/main` (non-blocking). Enable it with
-`git config core.hooksPath .githooks` if it is not already active — **check this rather than assuming:
-in this working copy it is not set by default, so the hook does not run at all** until explicitly configured.
+a read-only check that warns if local `HEAD` is behind `upstream/main` (non-blocking). The hook only
+runs when `git config core.hooksPath` prints `.githooks`, so check that first. If it prints nothing,
+enable it with `git config core.hooksPath .githooks`.
 
 ### Commit message convention
 
 The fork is overwhelmingly Conventional Commits (`type(scope): subject`, ~90% of the last 300
 non-merge commits). `scope` is the plugin ID lowercased (`brushflow`, `rsync115sync`); private
-`alpha:` / `chore:` / `docs:` commits omit it. In the actively developed fork-local plugins
+`alpha:` / `chore:` / `docs:` commits omit it. In the actively developed plugins
 (`brushflow`, `rsync115sync`) the subject joins the *what* and the *why* with a full-width em dash:
 `fix(brushflow): 站点刷流 v6.4.7 —— 复活区解析 H&R 标记`. Bodies are written in Chinese, start from
 the observed symptom or wrong assumption, and state the consequence — not a restatement of the diff.
@@ -367,7 +380,7 @@ V3 extra dependencies go in `plugins.v3/<id>/pyproject.toml`. The manifest contr
 - Dependencies install into the host shared environment and must not downgrade or override MoviePilot core dependencies
 
 ⚠️ **Known failing manifests at the time of writing.** This gate is *not* currently green against the
-repo as committed — two fork-local plugins violate the contract above:
+repo as committed — two plugins violate the contract above:
 
 - `plugins.v3/rsync115sync/pyproject.toml` — `project.name = "rsync115sync"` (should be
   `moviepilot-plugin-rsync115sync`). Note its `requires-python = ">=3.10"` is **also** non-conforming,
