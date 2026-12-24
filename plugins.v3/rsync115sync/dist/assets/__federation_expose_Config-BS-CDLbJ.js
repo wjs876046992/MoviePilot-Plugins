@@ -566,7 +566,7 @@ return (_ctx, _cache) => {
                     class: "ml-2 font-weight-bold"
                   }, {
                     default: _withCtx(() => [...(_cache[33] || (_cache[33] = [
-                      _createTextVNode("v1.0.1", -1)
+                      _createTextVNode("v1.1.0", -1)
                     ]))]),
                     _: 1
                   })
@@ -1969,6 +1969,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-de7dbd0f"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-65f96069"]]);
 
 export { Config as default };

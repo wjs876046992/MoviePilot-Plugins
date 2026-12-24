@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-24（Rsync115Sync 复制刮削伴生文件到 strm 目录 v1.1.0）
 - 2026-12-24（Rsync115Sync 性能优化 v1.0.1）
 - 2026-12-21（Rsync115Sync 看板待清理列表 v1.0.0）
 - 2026-12-21（Rsync115Sync 0 字节源文件不入队 v0.9.1）
@@ -26,6 +27,18 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-24（Rsync115Sync 复制刮削伴生文件到 strm 目录 v1.1.0）
+
+**分支：** `feat/rsync115sync-sidecar-copy`
+**涉及插件：** Rsync115Sync
+
+- **问题**：9KG 刮削产生的图片、nfo、字幕靠 NAS 每天 00:28 的 `sync_all.sh` 复制到 strm 目录供 Emby 读取，脚本与定时任务独立、滞后最长一天。
+- **方案**：按映射开关 + 全局扩展名（默认 `jpg,png,nfo,srt,ass,ssa`），复用源端扫描同一趟遍历与 `_ingest_stamp`；首次当天 0 点基线、独立游标失败不推进、原子复制保留 mtime、大小+mtime 跳过、只增改不删除、路径重叠/忽略/junk/符号链接/`strm` 扩展名护栏。替代脚本由用户手动停用。
+- **测试**：新增 `test_sidecar_copy.py`、`test_sidecar_copy_scan.py`（自带桩宿主）、`test_sidecar_copy_config_ui.py`。
+- **版本更新**：`1.0.1` → `1.1.0`，五处版本字段与索引 `history` 对齐，重建前端产物。
 
 ---
 

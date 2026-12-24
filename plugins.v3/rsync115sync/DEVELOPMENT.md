@@ -4292,6 +4292,7 @@ v0.0.8 已从 README 移除 `/rsync_clean`，但**代码中从未实现该命令
 
 | 版本 | 类型 | 内容 |
 |---|---|---|
+| v1.1.0 | feat | **复制刮削伴生文件到 strm 目录**：按映射开关（默认关，按需如 9KG 开启）+ 全局扩展名（默认 `jpg,png,nfo,srt,ass,ssa`），复用源端扫描同一趟 `os.walk` 与每文件一次的 `_ingest_stamp`，首次当天 0 点基线、独立游标失败不推进、原子复制保留 mtime、大小+mtime 跳过、只增改不删除、路径重叠/忽略/junk/符号链接/`strm` 扩展名护栏；只写日志不推送。替代 NAS 每日 `sync_all.sh` 伴生文件任务（脚本由用户手动停用） |
 | v1.0.1 | perf | **队列统计与清理扫描性能优化**：① 冷却队列的存在性检查（`_queue_key_exists`）增加 60 秒展示层 TTL 缓存，`/status` 轮询与 `/rsync_status` 不再对队列里每个 key 反复 stat 源目录；② 清理扫描（待清理列表与后台清理共用）改用 `os.scandir` 遍历源目录（新增 `tree_walk.py`），去掉逐文件的 `realpath` 越界检查，并预计算映射级 `.strm` 期望路径；判定语义与旧 `os.walk` 实现逐项对齐，删除阶段仍保留 `_is_under_root` 护栏 |
 | v0.5.6 | feat | **CD2 上传队列核对**：判疑似 / 删旧重传前查询 CD2 上传队列，正在上传的文件不报警、不转疑似、移出已有清单，并**拒绝被删旧重传删除**。修掉「大文件传不完 → 判疑似 → 删旧重传 → 从零重传」的自我维持环路（宽限期默认 5 分钟，而 8 GB 文件要传几十分钟）。只降噪不放行：查不到按原判据、`FINISH` 无 strm 仍报警；豁免有期限（移动中 6h / 暂停 24h）以免卡死任务把真故障永久藏起来。新增 `cd2.py`（gRPC-web 编解码，零新依赖）+ `cd2_ops.py`；配置默认关闭、Token 不回显。详见 §4.6 |
 | v0.2.7 | fix | 扫描结果数字对账：`_strm_scan` 的 `data` 补 `skipped_ignored`/`skipped_watching`/`candidates`（此前只写进 `message`，看板读 `data` 因而显示成「缺 2 个、新增 0 个」不解释原因）；看板同时列出缺 strm 的文件名。幽灵补生成标记：`_add_ignore_rule` 与无效条目清理补上第三个字典（`_strm_gen_requested`）的连带清理，并新增 `_prune_orphan_gen_markers` 载入兜底 |
@@ -5770,6 +5771,38 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 - `test_host_route_accepts_documented_payload_shapes` /
   `test_host_route_enqueues_every_path_in_the_list` —— 移除后
   重新钉住**唯一**入口的闭环，避免出现「删掉了通道 B、通道 A 也没验过」。
+
+---
+
+## 1.1.0 复制刮削伴生文件到 strm 目录
+
+### 问题
+
+9KG 源目录里刮削生成的图片、nfo、字幕需要出现在 strm 目录供 Emby 读取，此前依赖 NAS 上
+每天 00:28 运行的 `sync_all.sh`（`find -newer` + 本地 `rsync --files-from`）。多一套脚本、
+状态文件与计划任务，新刮削文件最长等近 24 小时，且只看 mtime 容易漏掉保留时间戳的文件。
+
+### 方案
+
+- 新增 `sidecar_copy.py`（纯本地逻辑）：扩展名解析（归一化并强制剔除 `strm`）、跳过判定
+  （大小相同且目标 mtime ≥ 源 mtime − 1s）、相对路径安全校验、同目录临时文件 + `os.replace`
+  原子复制并保留源 mtime；路径重叠助手移到 `paths.paths_overlap`，`strm_ops` 复用。
+- `_scan_source_cursor` 现有遍历内复用每文件一次的 `_ingest_stamp` 同时筛侧车候选，复制放在
+  无媒体候选的早退 `continue` 之前；每个映射独立持久化 `sidecar_copy_cursor`（存 `{cursor, strm_dir}`），
+  首次或 `strm_dir` 变更取当天 0 点基线，本轮无失败才推进到扫描开始时刻。源文件消失记 gone 不算失败，
+  其它 `OSError` 计失败保留游标。侧车阶段独立 `try/except`，不影响媒体入库与 `source_cursor` 持久化。
+- 护栏：`src` 与 `strm_dir` 重叠，或 `strm_dir` 与其它映射 `src`/`strm_dir` 重叠时跳过并告警；
+  跳过忽略规则命中项、junk 文件与符号链接文件。日志按映射汇总，配置类跳过首次告警、后续 debug。
+- 配置：映射级 `copy_sidecars`（默认 False）+ 全局 `sidecar_copy_extensions`
+  （默认 `jpg,png,nfo,srt,ass,ssa`）；`__init__`/`init_plugin`/`_api_get_config`/`_api_save_config`
+  四处同步，回写 `config` 字典再持久化。`Config.vue` 首屏映射区放置开关、全部状态提示与全局扩展名
+  输入框（`.stacked-label`，不用 Markdown），并重建 `dist/`。
+
+### 测试
+
+- `test_sidecar_copy.py`（14 条）与 `test_sidecar_copy_config_ui.py`（5 条）：纯逻辑与源码静态断言，无后端可跑。
+- `test_sidecar_copy_scan.py`（11 条，自带完整桩宿主）：首次基线、无媒体候选仍复制、游标推进、
+  失败不推进与重试、开关/strm_dir/重叠/危险扩展名/忽略/junk 护栏、最小 `__new__` 实例兼容、配置保存读取。
 
 ---
 
