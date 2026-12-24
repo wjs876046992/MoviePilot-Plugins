@@ -145,6 +145,12 @@ STRM_CHECK_INTERVAL = 1800
 CLEANUP_SWEEP_INTERVAL = 1800
 CLEANUP_QUIET_SECS = 3600
 
+# 队列条目「源文件是否仍存在」的展示层缓存时长（秒）。
+# 该检查只服务于展示（`_count_queue` / `_pending_queue_entries`），不参与同步
+# 决策；/status 空闲每 30 秒、同步中每 5 秒轮询一次，不缓存时每次都要对队列里
+# 每个 key 在源目录（可能是 SMB/NFS 挂载）上做一次 stat。
+QUEUE_EXISTS_CACHE_TTL = 60.0
+
 # 助手健康检查的复查间隔（秒）。与 STRM_CHECK_INTERVAL 同频即可 ——
 # 它问的是「现在还有没有东西在生成 .strm」，那不是秒级变化的状态。
 # 注意：该检查**只在状态发生变化时**才记日志/发通知，所以频率高一点也不会刷屏。

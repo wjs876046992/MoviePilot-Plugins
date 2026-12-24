@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.sdk.logging import logger
 
+from .constants import QUEUE_EXISTS_CACHE_TTL as _QUEUE_EXISTS_CACHE_TTL
 from .paths import excluded_dir_names as _excluded_dir_names
 from .paths import is_junk_file_name as _is_junk_file_name
 from .paths import pair_name as _pair_name
@@ -96,13 +97,45 @@ class SyncOpsMixin:
 
     def _queue_key_exists(self, key: str) -> bool:
         """
-        判断队列条目对应的源端文件是否仍然存在。
+        判断队列条目对应的源端文件是否仍然存在（带短 TTL 展示层缓存）。
 
-        Whether the source file behind a queue key still exists.
+        Whether the source file behind a queue key still exists, cached for a
+        short TTL.
+
+        ⚠️ 这里的结果只用于**展示**（`_count_queue` 与 `_pending_queue_entries`），
+        不参与同步决策 —— `_execute_sync` 清理失效条目有自己的判定。因此允许
+        最长 `QUEUE_EXISTS_CACHE_TTL` 秒的展示陈旧：文件刚删/刚恢复时，看板与
+        `/rsync_status` 最多晚一个缓存周期反映，但不会触发任何传输或删除动作。
 
         key 形如 "任务名:相对路径"，需用映射的 src 还原绝对路径。任务名与 src
         都可能被用户改名，因此无法纯靠解析 key 得出路径；这里按前缀匹配所有映射，
         逐个还原。解析不出时不视为失效（宁可当作存在，避免误报）。
+        """
+        now_ts = time.time()
+        cache = self.__dict__.get("_queue_exists_cache")
+        if not isinstance(cache, dict):
+            # 惰性建缓存：`__new__` 构造的最小实例（单测/部分宿主路径）没有 __init__
+            cache = {}
+            self.__dict__["_queue_exists_cache"] = cache
+        pending = getattr(self, "_pending_queue", None) or {}
+        # 条目出队后顺手剔除其缓存，避免缓存随历史 key 无限增长。
+        # 只在缓存明显大于当前队列时扫描，稳定状态下零额外遍历。
+        if len(cache) > len(pending) + 32:
+            for stale_key in [k for k in cache if k not in pending]:
+                cache.pop(stale_key, None)
+        hit = cache.get(key)
+        if hit is not None and now_ts - hit[1] < _QUEUE_EXISTS_CACHE_TTL:
+            return hit[0]
+        exists = self._queue_key_exists_uncached(key)
+        cache[key] = (exists, now_ts)
+        return exists
+
+    def _queue_key_exists_uncached(self, key: str) -> bool:
+        """
+        实际执行一次源端存在性检查（不读写缓存）。
+
+        Uncached source-existence probe; split out so the cache logic above stays
+        readable and the filesystem predicate remains in one place.
         """
         direct = os.path.isabs(key) and key != ""
         if direct:

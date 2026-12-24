@@ -55,6 +55,7 @@ from . import cd2 as _cd2   # noqa: E402
 from . import cleanup as _cleanup   # noqa: E402
 from . import store as _store_mod   # noqa: E402
 from . import strm as _strm  # noqa: E402
+from . import tree_walk as _tree_walk  # noqa: E402
 
 from .constants import (  # noqa: E402
     STRM_CHECK_INTERVAL as _STRM_CHECK_INTERVAL,
@@ -718,27 +719,10 @@ class StrmOpsMixin:
             return None, ""
         block_reason = self._cleanup_pair_overlap_reason(pair, all_pairs)
         real_root = os.path.realpath(src_root)
-        directories: Dict[str, List[str]] = {}
-        unsafe: set = set()
-        for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
-            dirnames[:] = [
-                d for d in dirnames
-                if d not in excluded and not os.path.islink(os.path.join(dirpath, d))
-            ]
-            rel_dir = os.path.relpath(dirpath, src_root).replace(os.sep, "/")
-            if rel_dir == ".":
-                rel_dir = ""
-            files: List[str] = []
-            for fn in filenames:
-                full = os.path.join(dirpath, fn)
-                rel = f"{rel_dir}/{fn}" if rel_dir else fn
-                rel = rel.replace("\\", "/")
-                files.append(rel)
-                if collect_unsafe and (
-                        os.path.islink(full) or not _is_under_root(real_root, full)):
-                    unsafe.add(rel)
-            if files:
-                directories[rel_dir] = files
+        # 源目录遍历：os.scandir 递归（替代 os.walk + 逐文件 islink/realpath）。
+        # 语义对齐见 tree_walk.py 模块说明；real_root 仍用于删除阶段的护栏。
+        directories, unsafe = _tree_walk.walk_source_tree(
+            src_root, excluded, collect_unsafe=collect_unsafe)
 
         pending = getattr(self, "_pending_queue", None) or {}
         backfill = set(getattr(self, "_backfill_queue", None) or [])
@@ -754,8 +738,10 @@ class StrmOpsMixin:
         def _strm_exists(rel: str) -> bool:
             if rel in strm_cache:
                 return strm_cache[rel]
-            expected = self._strm_expected_path(_key_of(rel))
-            exists = bool(expected) and os.path.exists(expected)
+            # 映射级预计算（与 strm.expected_path 对该映射的推导逐字一致），
+            # 不再每个视频都去遍历 _sync_pairs 匹配前缀。
+            expected = os.path.join(strm_dir, os.path.splitext(rel)[0] + ".strm")
+            exists = os.path.exists(expected)
             strm_cache[rel] = exists
             return exists
 
@@ -767,10 +753,11 @@ class StrmOpsMixin:
         def _is_ignored(rel: str) -> bool:
             return bool(self._is_ignored(_key_of(rel)))
 
+        from . import _ingest_stamp as _stamp
+
         def _stable_ts(rel: str) -> float:
             if rel in stamp_cache:
                 return stamp_cache[rel]
-            from . import _ingest_stamp as _stamp
             try:
                 ts = float(_stamp(os.path.join(src_root, rel)))
             except OSError:

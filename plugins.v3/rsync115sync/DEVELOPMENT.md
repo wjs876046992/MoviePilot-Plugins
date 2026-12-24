@@ -4292,6 +4292,7 @@ v0.0.8 已从 README 移除 `/rsync_clean`，但**代码中从未实现该命令
 
 | 版本 | 类型 | 内容 |
 |---|---|---|
+| v1.0.1 | perf | **队列统计与清理扫描性能优化**：① 冷却队列的存在性检查（`_queue_key_exists`）增加 60 秒展示层 TTL 缓存，`/status` 轮询与 `/rsync_status` 不再对队列里每个 key 反复 stat 源目录；② 清理扫描（待清理列表与后台清理共用）改用 `os.scandir` 遍历源目录（新增 `tree_walk.py`），去掉逐文件的 `realpath` 越界检查，并预计算映射级 `.strm` 期望路径；判定语义与旧 `os.walk` 实现逐项对齐，删除阶段仍保留 `_is_under_root` 护栏 |
 | v0.5.6 | feat | **CD2 上传队列核对**：判疑似 / 删旧重传前查询 CD2 上传队列，正在上传的文件不报警、不转疑似、移出已有清单，并**拒绝被删旧重传删除**。修掉「大文件传不完 → 判疑似 → 删旧重传 → 从零重传」的自我维持环路（宽限期默认 5 分钟，而 8 GB 文件要传几十分钟）。只降噪不放行：查不到按原判据、`FINISH` 无 strm 仍报警；豁免有期限（移动中 6h / 暂停 24h）以免卡死任务把真故障永久藏起来。新增 `cd2.py`（gRPC-web 编解码，零新依赖）+ `cd2_ops.py`；配置默认关闭、Token 不回显。详见 §4.6 |
 | v0.2.7 | fix | 扫描结果数字对账：`_strm_scan` 的 `data` 补 `skipped_ignored`/`skipped_watching`/`candidates`（此前只写进 `message`，看板读 `data` 因而显示成「缺 2 个、新增 0 个」不解释原因）；看板同时列出缺 strm 的文件名。幽灵补生成标记：`_add_ignore_rule` 与无效条目清理补上第三个字典（`_strm_gen_requested`）的连带清理，并新增 `_prune_orphan_gen_markers` 载入兜底 |
 | v0.3.0 | feat | **台账重构 + 判定收敛**（4 批）：① 建 SQLite 文件台账 `ledger.sqlite3`（files/events/meta 三表）+ 一次性迁移；② 4 类文件状态（冷却队列 / 观察期 / 待处理 / 补生成标记）切到台账，读写点经 `LedgerMapping` / `LedgerFieldMap` 两个 dict 替身、调用点一行未改；③ **砍掉「云端可见性」整套判定** —— 该观测点对改名失败这个主成因没有鉴别力（CD2 挂载视图必然显示「可见、大小一致」），判据收敛成 `.strm` 存不存在一条，连带删除 5 个 DEST 常量、探测函数、2 个端点、`/rsync_strm failed` 子命令、`_remove_dest_residues` 残留清理与 `ORIGIN_CONFIRMED` 越权通道；④ 补生成标记并入台账（与 status 正交的字段走列视图）。新增结构哨兵 `test_no_cloud_verdict.py`：用 AST 断言已删标识符不得复活（注释里解释「为什么删掉它」是允许的，所以不能靠 grep） |
@@ -5769,6 +5770,39 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 - `test_host_route_accepts_documented_payload_shapes` /
   `test_host_route_enqueues_every_path_in_the_list` —— 移除后
   重新钉住**唯一**入口的闭环，避免出现「删掉了通道 B、通道 A 也没验过」。
+
+---
+
+## 1.0.1 队列展示缓存与清理扫描性能优化
+
+### 问题
+
+- `/status` 空闲每 30 秒、同步中每 5 秒轮询一次，每次都会走 `_count_queue` →
+  `_queue_key_exists` 对冷却队列里每个 key 在源目录（可能是 SMB/NFS 挂载）上做一次
+  `os.path.exists`；`/rsync_status` 还会把同一批 key 查两遍。
+- 待清理列表与后台清理扫描共用的 `_scan_cleanup_pair` 用 `os.walk` 遍历源目录，
+  并对**每个文件**做 `os.path.islink` + `_is_under_root`（内部 `os.path.realpath`
+  逐级解析，每个文件多次 lstat）；每个视频还会调 `_strm_expected_path` 遍历所有映射。
+
+### 方案
+
+- `sync_ops._queue_key_exists` 增加按 key 的 60 秒 TTL 缓存
+  （`constants.QUEUE_EXISTS_CACHE_TTL`），惰性初始化兼容 `__new__` 实例，条目出队后
+  顺手剔除对应缓存；缓存只用于展示，不参与同步决策，最长 60 秒展示陈旧。
+- 新增 `tree_walk.py` 的 `walk_source_tree()`：`os.scandir` 递归遍历，语义与旧
+  `os.walk` 逐项对齐 —— 符号链接目录跳过且不标 unsafe、符号链接文件/断链标 unsafe、
+  不可读目录静默跳过、`collect_unsafe=False` 保留文件但不标记；非符号链接文件不再
+  逐文件 `realpath`（遍历不经过符号链接目录，必然在根内）。
+- `_scan_cleanup_pair` 的 `_strm_exists` 用映射级 `strm_dir` 直接推导期望路径；
+  `_ingest_stamp` 导入移出闭包。删除阶段 `_cleanup_verified_sources_locked` 的
+  `_is_under_root` 护栏保留不动（防扫描到删除之间的符号链接替换）。
+
+### 测试
+
+- `tests/v3/rsync115sync/test_queue_exists_cache.py`：TTL 内不重复 stat、过期重查、
+  计数与冷却明细共用缓存、出队 key 清理。
+- `tests/v3/rsync115sync/test_tree_walk.py`：嵌套目录、排除目录、符号链接文件/断链、
+  符号链接目录跳过、`collect_unsafe=False`、不可读目录跳过不中断。
 
 ---
 
