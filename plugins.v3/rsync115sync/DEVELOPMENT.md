@@ -5778,19 +5778,28 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 
 ### 问题
 
-9KG 源目录里刮削生成的图片、nfo、字幕需要出现在 strm 目录供 Emby 读取，此前依赖 NAS 上
-每天 00:28 运行的 `sync_all.sh`（`find -newer` + 本地 `rsync --files-from`）。多一套脚本、
-状态文件与计划任务，新刮削文件最长等近 24 小时，且只看 mtime 容易漏掉保留时间戳的文件。
+用户希望把 NAS 上每天 00:28 运行的 `/volume2/docker/115sync/sync_all.sh` 并入插件：该任务把
+9KG 源目录里的刮削产物（图片、nfo、字幕）复制到 strm 目录供 Emby 读取，独立脚本带来
+滞后（最长近 24 小时）、只看 mtime 漏扫以及额外维护一套状态/日志。
 
-### 方案
+### 根因
+
+Emby 读取的 strm 目录与刮削写入的源目录是两棵树，strm 插件只生成 `.strm` 指针文件，不负责
+复制本地刮削产物；此前插件只把源端文件上传到 115，没有把本地刮削伴生文件同步到本地 strm 目录。
+另外纯按「大小相同跳过」在本地文件系统上有一个隐藏陷阱：同字节数改写（如 nfo 改字）会被永久漏掉，
+而 `tempfile.mkstemp` 默认创建 `0600` 权限文件，直接替换会让不同用户运行的 Emby 读不到文件。
+
+### 做法
 
 - 新增 `sidecar_copy.py`（纯本地逻辑）：扩展名解析（归一化并强制剔除 `strm`）、跳过判定
   （大小相同且目标 mtime ≥ 源 mtime − 1s）、相对路径安全校验、同目录临时文件 + `os.replace`
-  原子复制并保留源 mtime；路径重叠助手移到 `paths.paths_overlap`，`strm_ops` 复用。
+  原子复制，并显式 `os.chmod` 继承源权限 + `os.utime` 保留源时间戳；`paths.paths_overlap`
+  供 `strm_ops` 与本功能共用，`paths.strm_root` 统一目录规范化。
 - `_scan_source_cursor` 现有遍历内复用每文件一次的 `_ingest_stamp` 同时筛侧车候选，复制放在
   无媒体候选的早退 `continue` 之前；每个映射独立持久化 `sidecar_copy_cursor`（存 `{cursor, strm_dir}`），
-  首次或 `strm_dir` 变更取当天 0 点基线，本轮无失败才推进到扫描开始时刻。源文件消失记 gone 不算失败，
-  其它 `OSError` 计失败保留游标。侧车阶段独立 `try/except`，不影响媒体入库与 `source_cursor` 持久化。
+  首次或 `strm_dir` 变更取当天 0 点基线，本轮无失败才推进到扫描开始时刻。源文件消失（源侧
+  `FileNotFoundError`）记 gone 不算失败，目标侧失败一律计 `OSError` 失败并保留游标。侧车阶段独立
+  `try/except`，不影响媒体入库与 `source_cursor` 持久化。
 - 护栏：`src` 与 `strm_dir` 重叠，或 `strm_dir` 与其它映射 `src`/`strm_dir` 重叠时跳过并告警；
   跳过忽略规则命中项、junk 文件与符号链接文件。日志按映射汇总，配置类跳过首次告警、后续 debug。
 - 配置：映射级 `copy_sidecars`（默认 False）+ 全局 `sidecar_copy_extensions`
@@ -5798,11 +5807,23 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
   四处同步，回写 `config` 字典再持久化。`Config.vue` 首屏映射区放置开关、全部状态提示与全局扩展名
   输入框（`.stacked-label`，不用 Markdown），并重建 `dist/`。
 
+### 边界
+
+- 复制跟随「源端扫描入库」总开关：全局扫描关闭或插件未启用时不会运行（配置页给出警告）。
+- 只增改、不删除：源端删除不会同步删除 strm 目录；源端改名会留下旧文件。
+- 不做内容哈希校验（大小 + mtime 足够）；不为侧车加额外静默期；符号链接与非普通文件不复制。
+- 与「确认成功后删除源文件」同开时，清理可能早于复制删除源侧车文件；配置页给出警告，不改变清理逻辑。
+- 后端路径重叠用 realpath；前端只做字符串前缀近似提示，以运行时为准。
+
 ### 测试
 
-- `test_sidecar_copy.py`（14 条）与 `test_sidecar_copy_config_ui.py`（5 条）：纯逻辑与源码静态断言，无后端可跑。
-- `test_sidecar_copy_scan.py`（11 条，自带完整桩宿主）：首次基线、无媒体候选仍复制、游标推进、
-  失败不推进与重试、开关/strm_dir/重叠/危险扩展名/忽略/junk 护栏、最小 `__new__` 实例兼容、配置保存读取。
+- `test_sidecar_copy.py`（17 条）与 `test_sidecar_copy_config_ui.py`（5 条）：纯逻辑与源码静态断言，
+  无后端可跑；`test_sidecar_copy_scan.py`（14 条，自带完整桩宿主）：首次基线、无媒体候选仍复制、
+  游标推进与重启恢复、失败保留原游标、开关/strm_dir/本映射与跨映射重叠/危险扩展名/忽略/junk 护栏、
+  最小 `__new__` 实例兼容、配置保存读取。
+- 守卫有效性经缺陷版验证：代码评审阶段用变异检查发现并修复了 mkstemp 0600 权限、目标侧
+  `FileNotFoundError` 误判为源消失、跨映射 strm_dir 重叠与 120 秒重叠窗口无测试覆盖等问题，
+  并补充了对应回归用例。
 
 ---
 

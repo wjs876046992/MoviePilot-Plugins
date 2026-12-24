@@ -727,14 +727,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             newest = max(self._source_cursor.values())
             logger.info(f"[Rsync115Sync] 🔍 已恢复源端扫描游标：{len(self._source_cursor)} 个映射，"
                         f"最近一次推进于 {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(newest))}")
-        saved_sidecar_cursor = self.get_data("sidecar_copy_cursor") or {}
-        if isinstance(saved_sidecar_cursor, dict):
-            restored: Dict[str, Dict[str, Any]] = {}
-            for key, value in saved_sidecar_cursor.items():
-                if isinstance(value, dict):
-                    cursor_ts, strm_value = _sidecar_copy.parse_cursor_entry(value)
-                    restored[str(key)] = {"cursor": cursor_ts, "strm_dir": strm_value}
-            self._sidecar_copy_cursor = restored
+        self._restore_sidecar_cursor()
 
         # 恢复 webhook 运行态（累计计数与最近一次报文摘要）。
         # 逐字段合并而不是整体替换：运行态字典跨版本会增加字段，整体替换会把
@@ -1876,6 +1869,17 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         else:
             logger.debug(f"[Rsync115Sync] 源端扫描完成：无新文件（映射 {len(self._sync_pairs)} 组）")
         return total_added
+
+    def _restore_sidecar_cursor(self) -> None:
+        """从持久化恢复刮削伴生文件复制游标；损坏项回退到 0 以走当日 0 点基线。"""
+        saved_sidecar_cursor = self.get_data("sidecar_copy_cursor") or {}
+        restored: Dict[str, Dict[str, Any]] = {}
+        if isinstance(saved_sidecar_cursor, dict):
+            for key, value in saved_sidecar_cursor.items():
+                if isinstance(value, dict):
+                    cursor_ts, strm_value = _sidecar_copy.parse_cursor_entry(value)
+                    restored[str(key)] = {"cursor": cursor_ts, "strm_dir": strm_value}
+        self._sidecar_copy_cursor = restored
 
     def _sidecar_copy_skip_reason(self, pair: Dict[str, Any],
                                   all_pairs: List[Dict[str, Any]]) -> str:

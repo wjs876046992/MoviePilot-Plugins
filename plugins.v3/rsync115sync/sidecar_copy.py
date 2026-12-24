@@ -121,10 +121,10 @@ def copy_sidecar_file(src_root: str, strm_dir: str, rel_path: str,
     dst_path = os.path.join(strm_dir, rel_path)
     try:
         src_lstat = os.lstat(src_path)
+        if stat.S_ISLNK(src_lstat.st_mode) or not stat.S_ISREG(src_lstat.st_mode):
+            return "skipped"
     except FileNotFoundError:
         return "gone"
-    if stat.S_ISLNK(src_lstat.st_mode) or not stat.S_ISREG(src_lstat.st_mode):
-        return "skipped"
 
     try:
         dst_stat = os.stat(dst_path)
@@ -137,19 +137,33 @@ def copy_sidecar_file(src_root: str, strm_dir: str, rel_path: str,
         return "skipped"
 
     dst_dir = os.path.dirname(dst_path) or strm_dir
-    os.makedirs(dst_dir, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=dst_dir, prefix=".sidecar-", suffix=".tmp")
+    fd = None
+    tmp_path = None
     try:
-        with os.fdopen(fd, "wb") as out_fh, open(src_path, "rb") as in_fh:
+        try:
+            src_fh = open(src_path, "rb")
+        except FileNotFoundError:
+            return "gone"
+        os.makedirs(dst_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=dst_dir, prefix=".sidecar-", suffix=".tmp")
+        with src_fh as in_fh, os.fdopen(fd, "wb") as out_fh:
+            fd = None
             shutil.copyfileobj(in_fh, out_fh, length=1024 * 1024)
+        os.chmod(tmp_path, stat.S_IMODE(src_lstat.st_mode))
         os.utime(tmp_path, ns=(src_lstat.st_atime_ns, src_lstat.st_mtime_ns))
         os.replace(tmp_path, dst_path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+        tmp_path = None
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
     return "copied"
 
 
@@ -177,8 +191,6 @@ def copy_sidecar_files(src_root: str, strm_dir: str,
         except ValueError:
             skipped += 1
             continue
-        except FileNotFoundError:
-            status = "gone"
         except OSError as exc:
             failed_paths.append(rel_path)
             errors[rel_path] = str(exc)

@@ -336,7 +336,7 @@
                 <div v-else class="text-caption text-medium-emphasis mt-1">
                   已启用：跟随源端扫描，把上方全局扩展名对应的文件按相对路径复制到 strm 目录，首次从当天 0 点开始，只增改不删除；失败会在下一轮重试，结果查看插件日志。
                   <div v-if="pair.cleanup_source" class="text-warning mt-1">
-                    提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮侧车复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。
+                    提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮伴生文件复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。
                   </div>
                 </div>
               </v-col>
@@ -998,7 +998,7 @@ function addPair() {
   })
 }
 
-// 与后端 _sidecar_copy_skip_reason 的路径重叠判断对齐：规范化尾部斜杠后按路径分隔符边界比较
+// 前端只做字符串前缀近似判断（不解析符号链接），最终以运行时日志为准
 function _normDirForCompare(value) {
   const s = String(value || '').trim().replace(/\/+$/, '')
   return s.replace(/\/+/g, '/')

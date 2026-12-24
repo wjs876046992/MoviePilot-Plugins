@@ -32,7 +32,8 @@ def test_checkbox_and_states_exist():
     assert "已开启，但未填写本地源目录" in _CONFIG_VUE
     assert "已开启，但未配置 strm 目录" in _CONFIG_VUE
     assert "「源端扫描入库」已关闭" in _CONFIG_VUE
-    assert "sidecarPathOverlapReason(pair)" in _CONFIG_VUE
+    assert 'v-else-if="sidecarPathOverlapReason(pair)"' in _CONFIG_VUE
+    assert "{{ sidecarPathOverlapReason(pair) }}" in _CONFIG_VUE
     assert "复制失败会在下一轮重试" in _CONFIG_VUE or "失败会在下一轮重试" in _CONFIG_VUE
 
 

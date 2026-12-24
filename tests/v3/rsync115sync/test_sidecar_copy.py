@@ -201,3 +201,37 @@ def test_paths_overlap_same_child_and_sibling(tmp_path):
     assert paths.paths_overlap(a, os.path.join(a, "sub")) is True
     assert paths.paths_overlap(os.path.join(a, "sub"), a) is True
     assert paths.paths_overlap(a, str(tmp_path / "9KG-old")) is False
+
+
+def test_copied_file_inherits_source_permission_bits(tmp_path):
+    import stat as stat_mod
+    src = str(tmp_path / "src")
+    strm = str(tmp_path / "strm")
+    src_file = _write(src, "TV/poster.jpg", b"poster")
+    os.chmod(src_file, 0o644)
+
+    result = sidecar_copy.copy_sidecar_files(src, strm, ["TV/poster.jpg"])
+    dst = os.path.join(strm, "TV/poster.jpg")
+    assert result["copied"] == 1
+    assert stat_mod.S_IMODE(os.stat(dst).st_mode) == 0o644
+
+
+def test_destination_missing_error_is_failure_not_gone(tmp_path, monkeypatch):
+    src = str(tmp_path / "src")
+    strm = str(tmp_path / "strm")
+    _write(src, "TV/poster.jpg", b"poster")
+
+    def missing_dst(_src, _dst):
+        raise FileNotFoundError("destination mount missing")
+
+    monkeypatch.setattr(sidecar_copy.os, "replace", missing_dst)
+    result = sidecar_copy.copy_sidecar_files(src, strm, ["TV/poster.jpg"])
+    assert result["gone"] == 0
+    assert result["failed"] == 1
+    assert result["failed_paths"] == ["TV/poster.jpg"]
+
+
+def test_parse_cursor_entry_handles_dict_and_corrupt_values():
+    assert sidecar_copy.parse_cursor_entry({"cursor": 123.5, "strm_dir": "/a"}) == (123.5, "/a")
+    assert sidecar_copy.parse_cursor_entry({"cursor": "bad", "strm_dir": "/a"}) == (0.0, "/a")
+    assert sidecar_copy.parse_cursor_entry("bad") == (0.0, "")

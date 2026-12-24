@@ -126,7 +126,7 @@ def _make_plugin(tmp_path, *, pairs=None, copy_sidecars=True,
     plugin._source_scan_last = 0.0
     plugin._sidecar_copy_cursor = dict(cursor or {})
     plugin._sidecar_copy_extensions = exts
-    plugin._sidecar_skip_warned = set()
+    plugin._sidecar_skip_warned = {}
     plugin._delay_hours = 4.0
     plugin._last_status = {}
     saved = {}
@@ -402,3 +402,87 @@ def test_api_config_save_and_get_roundtrip_and_normalize(tmp_path):
     plugin._api_save_config({"sidecar_copy_extensions": "   "})
     got_default = plugin._api_get_config()["data"]["sidecar_copy_extensions"]
     assert got_default == plugin.DEFAULT_SIDECAR_COPY_EXTENSIONS
+
+
+def test_init_plugin_restores_sidecar_cursor_and_skips_older_files(tmp_path, monkeypatch):
+    """重启恢复游标（含坏值回退）：不能每次重启都退回当天 0 点重扫。"""
+    src = str(tmp_path / "src")
+    strm = str(tmp_path / "strm")
+    os.makedirs(src, exist_ok=True)
+    os.makedirs(strm, exist_ok=True)
+    plugin = Rsync115Sync.__new__(Rsync115Sync)
+    saved_store = {
+        "sidecar_copy_cursor": {
+            "9KG": {"cursor": 5000.0, "strm_dir": strm},
+            "BROKEN": {"cursor": "bad", "strm_dir": "/bad"},
+        },
+    }
+    plugin.get_data = lambda k, *a, **kw: saved_store.get(k)
+    plugin.save_data = lambda k, v, *a, **kw: saved_store.__setitem__(k, v)
+    plugin._restore_sidecar_cursor()
+    assert plugin._sidecar_copy_cursor["9KG"] == {"cursor": 5000.0, "strm_dir": strm}
+    assert plugin._sidecar_copy_cursor["BROKEN"] == {"cursor": 0.0, "strm_dir": "/bad"}
+
+    p_new = _write(src, "TV/new.jpg", b"new")
+    p_old = _write(src, "TV/old.jpg", b"old")
+    _patch_stamps(monkeypatch, {p_new: 5100.0, p_old: 4500.0})
+    monkeypatch.setattr(module.time, "time", lambda: 10000.0)
+    plugin._sync_pairs = [{"name": "9KG", "src": src, "dest": str(tmp_path / "dest"),
+                           "strm_dir": strm, "all_ext": False, "copy_sidecars": True}]
+    plugin._exclude_patterns = ""
+    plugin._ignored_rules = []
+    plugin._source_cursor = {"9KG": 9000.0}
+    plugin._delay_hours = 4.0
+    plugin._last_status = {}
+    plugin._enqueue_ingest_paths = lambda candidates, **kw: {"added": 0}
+    plugin._scan_source_cursor()
+
+    assert os.path.isfile(os.path.join(strm, "TV/new.jpg"))
+    assert not os.path.exists(os.path.join(strm, "TV/old.jpg"))
+
+
+def test_other_strm_dir_overlap_skips_copy(tmp_path, monkeypatch):
+    shared_strm = str(tmp_path / "shared_strm")
+    os.makedirs(shared_strm, exist_ok=True)
+    plugin, src, _strm = _make_plugin(
+        tmp_path,
+        pairs=[
+            {"name": "A", "src": str(tmp_path / "srcA"), "dest": str(tmp_path / "dA"),
+             "strm_dir": shared_strm, "all_ext": False, "copy_sidecars": True},
+            {"name": "B", "src": str(tmp_path / "srcB"), "dest": str(tmp_path / "dB"),
+             "strm_dir": shared_strm, "all_ext": False, "copy_sidecars": True},
+        ])
+    os.makedirs(plugin._sync_pairs[0]["src"], exist_ok=True)
+    os.makedirs(plugin._sync_pairs[1]["src"], exist_ok=True)
+    p = _write(plugin._sync_pairs[0]["src"], "poster.jpg", b"poster")
+    _patch_stamps(monkeypatch, {p: 2000.0})
+    monkeypatch.setattr(module, "_today_start_ts", lambda *a, **kw: 1000.0)
+    plugin._scan_source_cursor()
+    assert not os.path.exists(os.path.join(shared_strm, "poster.jpg"))
+    assert plugin._saved.get("sidecar_copy_cursor", {}) == {}
+
+
+def test_sidecar_overlap_window_and_already_saved_cursor_kept_on_failure(tmp_path, monkeypatch):
+    strm = str(tmp_path / "strm")
+    plugin, src, _strm = _make_plugin(
+        tmp_path, strm_dir=strm,
+        cursor={"9KG": {"cursor": 5000.0, "strm_dir": strm}})
+    plugin._sidecar_skip_warned = {}
+    p_win = _write(src, "TV/within-window.jpg", b"win")
+    p_before = _write(src, "TV/before-window.jpg", b"before")
+    # 4900 在 5000-120=4880 窗口内但早于游标 5000，应被重扫并由大小+mtime 幂等跳过；
+    # 4800 在窗口外不入选
+    _patch_stamps(monkeypatch, {p_win: 4900.0, p_before: 4800.0})
+    monkeypatch.setattr(module.time, "time", lambda: 10000.0)
+    plugin._scan_source_cursor()
+    assert os.path.isfile(os.path.join(strm, "TV/within-window.jpg"))
+    assert not os.path.exists(os.path.join(strm, "TV/before-window.jpg"))
+    assert plugin._saved["sidecar_copy_cursor"]["9KG"]["cursor"] == 10000.0
+
+    # 已推进的游标遇到复制失败：游标保持原值 10000，不退回当日 0 点
+    _patch_stamps(monkeypatch, {p_win: 10100.0})
+    monkeypatch.setattr(module.time, "time", lambda: 11000.0)
+    os.unlink(os.path.join(strm, "TV/within-window.jpg"))
+    monkeypatch.setattr(module._sidecar_copy.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("io")))
+    plugin._scan_source_cursor()
+    assert plugin._saved["sidecar_copy_cursor"]["9KG"]["cursor"] == 10000.0
