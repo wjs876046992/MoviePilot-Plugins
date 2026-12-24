@@ -79,6 +79,7 @@ from .paths import (  # noqa: E402
     brief_paths as _brief_paths,
     excluded_dir_names as _excluded_dir_names,
     pair_name as _pair_name,
+    paths_overlap as _paths_overlap,
     rel_path_of_key as _rel_path_of_key,
     src_root as _src_root,
     success_keys_after_audit as _success_keys_after_audit,
@@ -92,18 +93,6 @@ def _is_under_root(real_root: str, full_path: str) -> bool:
         return os.path.commonpath([real_root, os.path.realpath(full_path)]) == real_root
     except (OSError, ValueError):
         return False
-
-
-def _paths_overlap(path_a: str, path_b: str) -> bool:
-    """两个目录是否相同或互为祖先/后代（按 realpath 判断）。"""
-    if not path_a or not path_b:
-        return False
-    ra, rb = os.path.realpath(path_a), os.path.realpath(path_b)
-    try:
-        common = os.path.commonpath([ra, rb])
-    except ValueError:
-        return False
-    return common in (ra, rb)
 
 # ================= strm 交叉验证（由 __init__.py 原位搬入） =================
 

@@ -281,6 +281,23 @@ def merge_force_anomalies(
     return final_missing, final_corrupt
 
 
+def paths_overlap(path_a: str, path_b: str) -> bool:
+    """
+    两个目录是否相同或互为祖先/后代（按 realpath + commonpath 判断）。
+
+    Whether two paths are equal or one is an ancestor of the other, resolved
+    through realpath so symlinked spellings of the same directory are caught.
+    """
+    if not path_a or not path_b:
+        return False
+    ra, rb = os.path.realpath(path_a), os.path.realpath(path_b)
+    try:
+        common = os.path.commonpath([ra, rb])
+    except ValueError:
+        return False
+    return common in (ra, rb)
+
+
 def pair_for_path(file_path: str, pairs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """
     判断某个绝对路径归属哪一组映射；不属于任何映射时返回 None。

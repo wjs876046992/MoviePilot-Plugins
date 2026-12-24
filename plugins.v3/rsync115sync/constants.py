@@ -114,6 +114,14 @@ TOLERATED_EXIT_CODES = {0, 23, 24}
 # (video + external subtitles).
 SIDECAR_EXTS = {"srt", "ass", "ssa", "sub", "idx", "sup", "vtt"}
 
+# 复制到 strm 目录的「刮削伴生文件」默认扩展名：图片、nfo 与外挂字幕。
+# 与上传用 SIDECAR_EXTS / 视频用 STRM_VIDEO_EXTENSIONS 职责不同，不要合并：
+# 这里描述的是「源目录刮削产物复制到 strm 目录」的范围。
+# ⚠️ 必须与 `src/components/Config.vue` 的 defaultConfig 保持一致。
+DEFAULT_SIDECAR_COPY_EXTENSIONS = "jpg,png,nfo,srt,ass,ssa"
+# 强制从复制扩展名中剔除的项：.strm 是 strm 插件生成的指针文件，复制覆盖会破坏播放。
+FORBIDDEN_SIDECAR_COPY_EXTS = {"strm"}
+
 # ---- 展示与日志的裁剪上限 / display and logging caps ----
 # 日志里最多列出几个路径，以及单个路径的显示长度上限。目的：让日志能直接看出
 # 「是哪个文件」，同时避免超长路径/大批量把日志撑爆。此前只打计数，用户无法
