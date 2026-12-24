@@ -338,7 +338,7 @@ function sidecarPathOverlapReason(pair) {
     if (strm && (other.src || '').trim() && _dirsOverlap(strm, other.src)) {
       return 'strm 目录与其它映射的源目录重叠'
     }
-    if (strm && (other.strm_dir || '').trim() && _dirsOverlap(strm, other.strm_dir)) {
+    if (strm && other.copy_sidecars && (other.strm_dir || '').trim() && _dirsOverlap(strm, other.strm_dir)) {
       return 'strm 目录与其它映射的 strm 目录重叠'
     }
   }
@@ -566,7 +566,7 @@ return (_ctx, _cache) => {
                     class: "ml-2 font-weight-bold"
                   }, {
                     default: _withCtx(() => [...(_cache[33] || (_cache[33] = [
-                      _createTextVNode("v1.1.0", -1)
+                      _createTextVNode("v1.1.1", -1)
                     ]))]),
                     _: 1
                   })
@@ -1969,6 +1969,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-bd44b18e"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-dae90622"]]);
 
 export { Config as default };

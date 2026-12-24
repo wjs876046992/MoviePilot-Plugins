@@ -486,3 +486,26 @@ def test_sidecar_overlap_window_and_already_saved_cursor_kept_on_failure(tmp_pat
     monkeypatch.setattr(module._sidecar_copy.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("io")))
     plugin._scan_source_cursor()
     assert plugin._saved["sidecar_copy_cursor"]["9KG"]["cursor"] == 10000.0
+
+
+def test_shared_strm_dir_allowed_when_other_mapping_does_not_copy(tmp_path, monkeypatch):
+    """主映射与中转映射共用 strm 目录、仅主映射开启复制时，不应被重叠护栏拦截。"""
+    shared_strm = str(tmp_path / "shared_strm")
+    os.makedirs(shared_strm, exist_ok=True)
+    src_main = str(tmp_path / "src_main")
+    src_stage = str(tmp_path / "src_stage")
+    os.makedirs(src_main, exist_ok=True)
+    os.makedirs(src_stage, exist_ok=True)
+    plugin, _src, _strm = _make_plugin(
+        tmp_path,
+        pairs=[
+            {"name": "电视剧", "src": src_main, "dest": str(tmp_path / "d1"),
+             "strm_dir": shared_strm, "all_ext": False, "copy_sidecars": True},
+            {"name": "中转电视剧", "src": src_stage, "dest": str(tmp_path / "d2"),
+             "strm_dir": shared_strm, "all_ext": False, "copy_sidecars": False},
+        ])
+    p = _write(src_main, "TV/S01E01.nfo", b"nfo")
+    _patch_stamps(monkeypatch, {p: 2000.0})
+    monkeypatch.setattr(module, "_today_start_ts", lambda *a, **kw: 1000.0)
+    plugin._scan_source_cursor()
+    assert os.path.isfile(os.path.join(shared_strm, "TV/S01E01.nfo"))

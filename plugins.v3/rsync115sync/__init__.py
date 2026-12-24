@@ -262,7 +262,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     plugin_name = "115网盘同步助手"
     plugin_desc = "需依赖 CloudDrive2 (CD2) 将 115 网盘挂载到本地宿主机并映射至 MoviePilot 容器。专为 CD2 挂载 115 打造：支持入库 N 小时冷却后同步、双向对账审计、关键字查找入库重试与手机端交互指令。"
     plugin_icon = "mdi-cloud-sync"
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.1"
     plugin_author = "HermanWu"
 
     # rsync 退出码语义见 constants.TOLERATED_EXIT_CODES（含逐码说明）
@@ -1905,7 +1905,10 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             if _paths_overlap(strm_dir, _src_root(other)):
                 return "strm 目录与其它映射的源目录重叠"
             other_strm = _strm_root(other)
-            if other_strm and _paths_overlap(strm_dir, other_strm):
+            # 共用 strm 目录只在双方都开启复制时才冲突；中转映射与主映射
+            # 共用 strm 目录但中转侧不复制，此时应允许主映射复制。
+            if (other_strm and bool(other.get("copy_sidecars", False))
+                    and _paths_overlap(strm_dir, other_strm)):
                 return "strm 目录与其它映射的 strm 目录重叠"
         return ""
 
