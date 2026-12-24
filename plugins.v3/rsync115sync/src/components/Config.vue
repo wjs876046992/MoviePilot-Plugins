@@ -23,7 +23,7 @@
         <div>
           <v-card-title class="text-subtitle-1 font-weight-bold pa-0 d-flex align-center">
             115 网盘同步配置
-            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.1.0</v-chip>
+            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.1.1</v-chip>
           </v-card-title>
           <div class="header-subtitle text-caption text-medium-emphasis">设定 CD2 挂载目录映射、入库冷却缓冲策略与防假死参数</div>
         </div>
@@ -1021,7 +1021,7 @@ function sidecarPathOverlapReason(pair) {
     if (strm && (other.src || '').trim() && _dirsOverlap(strm, other.src)) {
       return 'strm 目录与其它映射的源目录重叠'
     }
-    if (strm && (other.strm_dir || '').trim() && _dirsOverlap(strm, other.strm_dir)) {
+    if (strm && other.copy_sidecars && (other.strm_dir || '').trim() && _dirsOverlap(strm, other.strm_dir)) {
       return 'strm 目录与其它映射的 strm 目录重叠'
     }
   }
