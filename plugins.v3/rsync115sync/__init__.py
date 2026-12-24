@@ -2626,6 +2626,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 "sync_pairs": self._sync_pairs,
                 "media_extensions": self._media_extensions,
                 "exclude_patterns": self._exclude_patterns,
+                "sidecar_copy_extensions": getattr(
+                    self, "_sidecar_copy_extensions", self.DEFAULT_SIDECAR_COPY_EXTENSIONS),
                 "rsync_timeout": self._rsync_timeout,
                 "task_timeout": self._task_timeout,
                 "rate_limit_enabled": self._rate_limit_enabled,
@@ -2655,6 +2657,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         self._sync_pairs = config.get("sync_pairs") or []
         self._media_extensions = config.get("media_extensions") or self.DEFAULT_MEDIA_EXTENSIONS
         self._exclude_patterns = config.get("exclude_patterns") or self.DEFAULT_EXCLUDE_PATTERNS
+        raw_sidecar_exts = config.get("sidecar_copy_extensions")
+        self._sidecar_copy_extensions = str(
+            raw_sidecar_exts if str(raw_sidecar_exts or "").strip()
+            else self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
+        config["sidecar_copy_extensions"] = self._sidecar_copy_extensions
         self._rsync_timeout = int(config.get("rsync_timeout") or self.DEFAULT_RSYNC_TIMEOUT)
         self._task_timeout = int(config.get("task_timeout") or self.DEFAULT_TASK_TIMEOUT)
         # 上传限流配置：允许用户按自己的风控容忍度调整

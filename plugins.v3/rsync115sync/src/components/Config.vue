@@ -222,7 +222,8 @@
                 看板可先请 STRM 助手补生成（成本低、多半直接解决），确认无效后再删旧重传。
                 观察与扫描全程纯本地，<b>零 115 API</b>。
                 <b>不依赖 P115StrmHelper</b>：任何会生成 .strm 的插件都可以，
-                甚至完全不用插件、只填一个目录也能工作。</div>
+                甚至完全不用插件、只填一个目录也能工作。
+                开启下方「复制刮削伴生文件到 strm 目录」时，它也是伴生文件的复制目标目录。</div>
               <div class="mt-1"><b>网盘目录</b>：可选，<b>仅「先尝试生成 strm」</b>用得到。
                 填该映射在 115 网盘里的目录（<b>不是</b> CD2 挂载路径）；本地 strm 目录与
                 网盘目录是两棵独立的树，无法自动推导，所以要单独填。
@@ -238,6 +239,21 @@
                 （确认上传成功），自动删除中转目录里的视频、字幕、nfo、图片等源文件并清理空目录；
                 缺少 strm 目录时不会生效。云端目标文件与 strm 文件不会被删除。</div>
           </CollapsibleNote>
+
+        <div class="settings-group-card radius-lg overflow-hidden pa-4 mb-4">
+          <v-row density="compact">
+            <v-col cols="12">
+              <div class="stacked-label text-caption text-medium-emphasis">刮削文件扩展名（逗号分隔，对所有开启「复制刮削伴生文件到 strm 目录」的映射全局生效）</div>
+              <v-text-field
+                v-model="config.sidecar_copy_extensions"
+                variant="outlined"
+                density="compact"
+                placeholder="jpg,png,nfo,srt,ass,ssa"
+                hint="留空回退默认 jpg,png,nfo,srt,ass,ssa；strm 会被忽略（不会覆盖指针文件）。按源目录相对路径复制到对应映射的 strm 目录，只增改不删除。"
+                persistent-hint></v-text-field>
+            </v-col>
+          </v-row>
+        </div>
 
         <div v-if="config.sync_pairs.length" class="d-flex flex-column ga-3 mb-4">
           <div v-for="(pair, idx) in config.sync_pairs" :key="idx" class="pair-card radius-lg pa-4">
@@ -261,7 +277,7 @@
                 <v-text-field v-model="pair.dest" variant="outlined" density="compact" placeholder="/volume2/CloudNAS/115/TV"></v-text-field>
               </v-col>
               <v-col cols="12" sm="6">
-                <div class="stacked-label text-caption text-medium-emphasis">strm 目录（可选，启用上传结果交叉验证）</div>
+                <div class="stacked-label text-caption text-medium-emphasis">strm 目录（可选，用于上传结果交叉验证 / 刮削文件复制目标）</div>
                 <v-text-field
                   v-model="pair.strm_dir"
                   variant="outlined"
@@ -294,6 +310,34 @@
                 </div>
                 <div v-else class="text-caption text-medium-emphasis mt-1">
                   确认该目录下所有视频的 .strm 已生成后，删除视频、字幕、nfo、图片等全部源文件；跳过原因记录在插件日志。
+                </div>
+              </v-col>
+              <v-col cols="12">
+                <v-checkbox v-model="pair.copy_sidecars" label="复制刮削伴生文件到 strm 目录" density="compact" hide-details color="primary"></v-checkbox>
+                <div v-if="!pair.copy_sidecars" class="text-caption text-medium-emphasis mt-1">
+                  关闭时不会复制刮削产生的图片、nfo 与字幕到 strm 目录。
+                </div>
+                <div v-else-if="!(pair.src || '').trim()" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>已开启，但未填写本地源目录，不会复制任何文件。</span>
+                </div>
+                <div v-else-if="!(pair.strm_dir || '').trim()" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>已开启，但未配置 strm 目录，复制不会生效。</span>
+                </div>
+                <div v-else-if="!config.source_scan_enabled" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>已开启，但「源端扫描入库」已关闭：复制跟随源端扫描执行，因此当前不会运行。</span>
+                </div>
+                <div v-else-if="sidecarPathOverlapReason(pair)" class="text-caption text-warning d-flex align-center mt-1">
+                  <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                  <span>{{ sidecarPathOverlapReason(pair) }}，复制会被跳过。</span>
+                </div>
+                <div v-else class="text-caption text-medium-emphasis mt-1">
+                  已启用：跟随源端扫描，把上方全局扩展名对应的文件按相对路径复制到 strm 目录，首次从当天 0 点开始，只增改不删除；失败会在下一轮重试，结果查看插件日志。
+                  <div v-if="pair.cleanup_source" class="text-warning mt-1">
+                    提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮侧车复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。
+                  </div>
                 </div>
               </v-col>
             </v-row>
@@ -835,6 +879,8 @@ const config = ref({
   // Keep byte-identical with the backend default (see DEVELOPMENT §4.0f).
   media_extensions: 'mp4,mkv,ts,iso,rmvb,avi,mov,mpeg,mpg,wmv,3gp,asf,m4v,flv,m2ts,tp,f4v,srt,ssa,ass,sup,sub,idx,vtt,mp3,flac,m4a,aac,opus,wav,mka,ape,wma',
   exclude_patterns: '@eaDir/\n#recycle/\n@__thumb/\n.DS_Store\n..*',
+  // 与后端 constants.DEFAULT_SIDECAR_COPY_EXTENSIONS 保持一致
+  sidecar_copy_extensions: 'jpg,png,nfo,srt,ass,ssa',
   rsync_timeout: 600,
   task_timeout: 3600,
   rate_limit_enabled: true,
@@ -948,7 +994,38 @@ function addPair() {
     pan_dir: '',
     all_ext: false,
     cleanup_source: false,
+    copy_sidecars: false,
   })
+}
+
+// 与后端 _sidecar_copy_skip_reason 的路径重叠判断对齐：规范化尾部斜杠后按路径分隔符边界比较
+function _normDirForCompare(value) {
+  const s = String(value || '').trim().replace(/\/+$/, '')
+  return s.replace(/\/+/g, '/')
+}
+
+function _dirsOverlap(a, b) {
+  const ra = _normDirForCompare(a)
+  const rb = _normDirForCompare(b)
+  if (!ra || !rb) return false
+  return ra === rb || ra.startsWith(rb + '/') || rb.startsWith(ra + '/')
+}
+
+function sidecarPathOverlapReason(pair) {
+  if (!pair || !pair.copy_sidecars) return ''
+  const src = (pair.src || '').trim()
+  const strm = (pair.strm_dir || '').trim()
+  if (strm && _dirsOverlap(src, strm)) return '源目录与 strm 目录重叠'
+  for (const other of config.value.sync_pairs || []) {
+    if (other === pair) continue
+    if (strm && (other.src || '').trim() && _dirsOverlap(strm, other.src)) {
+      return 'strm 目录与其它映射的源目录重叠'
+    }
+    if (strm && (other.strm_dir || '').trim() && _dirsOverlap(strm, other.strm_dir)) {
+      return 'strm 目录与其它映射的 strm 目录重叠'
+    }
+  }
+  return ''
 }
 
 function removePair(index) {

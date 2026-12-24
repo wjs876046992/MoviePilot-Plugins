@@ -349,3 +349,56 @@ def test_minimal_new_instance_without_new_attributes_still_scans(tmp_path, monke
 
     plugin._scan_source_cursor()
     assert "sidecar_copy_cursor" in saved
+
+
+def test_api_config_save_and_get_roundtrip_and_normalize(tmp_path):
+    plugin = Rsync115Sync.__new__(Rsync115Sync)
+    plugin._sidecar_copy_extensions = "jpg,png,nfo,srt,ass,ssa"
+    plugin._source_scan_cron = "*/30 * * * *"
+    plugin._media_extensions = "mkv"
+    plugin._exclude_patterns = ""
+    plugin._rsync_timeout = 600
+    plugin._task_timeout = 3600
+    plugin._rate_limit_enabled = True
+    plugin._upload_batch_size = 200
+    plugin._upload_max_per_window = 500
+    plugin._upload_window_secs = 1800
+    plugin._backoff_secs = 3600
+    plugin._rate_limit_keywords = ""
+    plugin._force_cooldown_days = 7
+    plugin._auto_retry_enabled = False
+    plugin._auto_retry_limit = 3
+    plugin._strm_check_enabled = True
+    plugin._strm_grace_minutes = 5
+    plugin._strm_suspect_remind_hours = 2
+    plugin._strm_suspect_remind_start_hour = 9
+    plugin._strm_suspect_remind_end_hour = 21
+    plugin._cd2_query_enabled = False
+    plugin._cd2_api_url = "http://x"
+    plugin._cd2_api_token = ""
+    plugin._cd2_last_error = ""
+    plugin._strm_video_exts = lambda: {"mkv"}
+    plugin._cd2_cache = {}
+    plugin._cd2_mount_cache = {}
+    plugin._cd2_backoff_until = 0.0
+    plugin._cron = "0 */2 * * *"
+    plugin._notify = True
+    plugin._delay_hours = 4.0
+    plugin._sync_pairs = []
+    plugin._enabled = False
+    plugin._listen_transfer = True
+    plugin.update_config = lambda cfg: None
+    plugin._refresh_scheduled_job = lambda: True
+    plugin._warn_on_legacy_grace_unit = lambda cfg: None
+
+    res = plugin._api_save_config({
+        "sidecar_copy_extensions": "  JPG, .png ,nfo  ",
+    })
+    assert res["success"] is True
+    assert plugin._sidecar_copy_extensions == "  JPG, .png ,nfo  "
+    got = plugin._api_get_config()
+    assert got["data"]["sidecar_copy_extensions"] == "  JPG, .png ,nfo  "
+
+    plugin._api_save_config({"sidecar_copy_extensions": "   "})
+    got_default = plugin._api_get_config()["data"]["sidecar_copy_extensions"]
+    assert got_default == plugin.DEFAULT_SIDECAR_COPY_EXTENSIONS
