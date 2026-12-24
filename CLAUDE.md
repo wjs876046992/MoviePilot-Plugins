@@ -480,6 +480,15 @@ script, its test, or `plugin-gate.yml` changes.
 `<plugin_dir_lower>_v<version>.zip`, skipped when the plugin directory is unchanged since the last
 tag of the same plugin.
 
+**Every formal release must be published to the market** (user decision, 2026-12-24):
+pushing a `package*.json` change triggers the workflow, so after the push verify the
+`Plugin Release` run succeeded and the release exists on the fork repo — note `gh`
+defaults to the upstream repo here, so pass `-R wjs876046992/MoviePilot-Plugins`
+(e.g. `gh release view Rsync115Sync_v1.0.1 -R wjs876046992/MoviePilot-Plugins`).
+Release notes come from the index `history` entry for that version, so write a
+useful description there. Alpha releases are not published (see the alpha policy
+above).
+
 ## Plugin Development Workflow (mandatory)
 
 **Every plugin change follows this order — UI design first, then a written plan, then code.**
