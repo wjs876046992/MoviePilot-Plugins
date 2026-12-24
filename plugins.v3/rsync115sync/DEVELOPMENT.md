@@ -4292,6 +4292,7 @@ v0.0.8 已从 README 移除 `/rsync_clean`，但**代码中从未实现该命令
 
 | 版本 | 类型 | 内容 |
 |---|---|---|
+| v1.1.0 | feat | **复制刮削伴生文件到 strm 目录**：按映射开关（默认关，按需如 9KG 开启）+ 全局扩展名（默认 `jpg,png,nfo,srt,ass,ssa`），复用源端扫描同一趟 `os.walk` 与每文件一次的 `_ingest_stamp`，首次当天 0 点基线、独立游标失败不推进、原子复制保留 mtime、大小+mtime 跳过、只增改不删除、路径重叠/忽略/junk/符号链接/`strm` 扩展名护栏；只写日志不推送。替代 NAS 每日 `sync_all.sh` 伴生文件任务（脚本由用户手动停用） |
 | v1.0.1 | perf | **队列统计与清理扫描性能优化**：① 冷却队列的存在性检查（`_queue_key_exists`）增加 60 秒展示层 TTL 缓存，`/status` 轮询与 `/rsync_status` 不再对队列里每个 key 反复 stat 源目录；② 清理扫描（待清理列表与后台清理共用）改用 `os.scandir` 遍历源目录（新增 `tree_walk.py`），去掉逐文件的 `realpath` 越界检查，并预计算映射级 `.strm` 期望路径；判定语义与旧 `os.walk` 实现逐项对齐，删除阶段仍保留 `_is_under_root` 护栏 |
 | v0.5.6 | feat | **CD2 上传队列核对**：判疑似 / 删旧重传前查询 CD2 上传队列，正在上传的文件不报警、不转疑似、移出已有清单，并**拒绝被删旧重传删除**。修掉「大文件传不完 → 判疑似 → 删旧重传 → 从零重传」的自我维持环路（宽限期默认 5 分钟，而 8 GB 文件要传几十分钟）。只降噪不放行：查不到按原判据、`FINISH` 无 strm 仍报警；豁免有期限（移动中 6h / 暂停 24h）以免卡死任务把真故障永久藏起来。新增 `cd2.py`（gRPC-web 编解码，零新依赖）+ `cd2_ops.py`；配置默认关闭、Token 不回显。详见 §4.6 |
 | v0.2.7 | fix | 扫描结果数字对账：`_strm_scan` 的 `data` 补 `skipped_ignored`/`skipped_watching`/`candidates`（此前只写进 `message`，看板读 `data` 因而显示成「缺 2 个、新增 0 个」不解释原因）；看板同时列出缺 strm 的文件名。幽灵补生成标记：`_add_ignore_rule` 与无效条目清理补上第三个字典（`_strm_gen_requested`）的连带清理，并新增 `_prune_orphan_gen_markers` 载入兜底 |
@@ -5770,6 +5771,59 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 - `test_host_route_accepts_documented_payload_shapes` /
   `test_host_route_enqueues_every_path_in_the_list` —— 移除后
   重新钉住**唯一**入口的闭环，避免出现「删掉了通道 B、通道 A 也没验过」。
+
+---
+
+## 1.1.0 复制刮削伴生文件到 strm 目录
+
+### 问题
+
+用户希望把 NAS 上每天 00:28 运行的 `/volume2/docker/115sync/sync_all.sh` 并入插件：该任务把
+9KG 源目录里的刮削产物（图片、nfo、字幕）复制到 strm 目录供 Emby 读取，独立脚本带来
+滞后（最长近 24 小时）、只看 mtime 漏扫以及额外维护一套状态/日志。
+
+### 根因
+
+Emby 读取的 strm 目录与刮削写入的源目录是两棵树，strm 插件只生成 `.strm` 指针文件，不负责
+复制本地刮削产物；此前插件只把源端文件上传到 115，没有把本地刮削伴生文件同步到本地 strm 目录。
+另外纯按「大小相同跳过」在本地文件系统上有一个隐藏陷阱：同字节数改写（如 nfo 改字）会被永久漏掉，
+而 `tempfile.mkstemp` 默认创建 `0600` 权限文件，直接替换会让不同用户运行的 Emby 读不到文件。
+
+### 做法
+
+- 新增 `sidecar_copy.py`（纯本地逻辑）：扩展名解析（归一化并强制剔除 `strm`）、跳过判定
+  （大小相同且目标 mtime ≥ 源 mtime − 1s）、相对路径安全校验、同目录临时文件 + `os.replace`
+  原子复制，并显式 `os.chmod` 继承源权限 + `os.utime` 保留源时间戳；`paths.paths_overlap`
+  供 `strm_ops` 与本功能共用，`paths.strm_root` 统一目录规范化。
+- `_scan_source_cursor` 现有遍历内复用每文件一次的 `_ingest_stamp` 同时筛侧车候选，复制放在
+  无媒体候选的早退 `continue` 之前；每个映射独立持久化 `sidecar_copy_cursor`（存 `{cursor, strm_dir}`），
+  首次或 `strm_dir` 变更取当天 0 点基线，本轮无失败才推进到扫描开始时刻。源文件消失（源侧
+  `FileNotFoundError`）记 gone 不算失败，目标侧失败一律计 `OSError` 失败并保留游标。侧车阶段独立
+  `try/except`，不影响媒体入库与 `source_cursor` 持久化。
+- 护栏：`src` 与 `strm_dir` 重叠，或 `strm_dir` 与其它映射 `src`/`strm_dir` 重叠时跳过并告警；
+  跳过忽略规则命中项、junk 文件与符号链接文件。日志按映射汇总，配置类跳过首次告警、后续 debug。
+- 配置：映射级 `copy_sidecars`（默认 False）+ 全局 `sidecar_copy_extensions`
+  （默认 `jpg,png,nfo,srt,ass,ssa`）；`__init__`/`init_plugin`/`_api_get_config`/`_api_save_config`
+  四处同步，回写 `config` 字典再持久化。`Config.vue` 首屏映射区放置开关、全部状态提示与全局扩展名
+  输入框（`.stacked-label`，不用 Markdown），并重建 `dist/`。
+
+### 边界
+
+- 复制跟随「源端扫描入库」总开关：全局扫描关闭或插件未启用时不会运行（配置页给出警告）。
+- 只增改、不删除：源端删除不会同步删除 strm 目录；源端改名会留下旧文件。
+- 不做内容哈希校验（大小 + mtime 足够）；不为侧车加额外静默期；符号链接与非普通文件不复制。
+- 与「确认成功后删除源文件」同开时，清理可能早于复制删除源侧车文件；配置页给出警告，不改变清理逻辑。
+- 后端路径重叠用 realpath；前端只做字符串前缀近似提示，以运行时为准。
+
+### 测试
+
+- `test_sidecar_copy.py`（17 条）与 `test_sidecar_copy_config_ui.py`（5 条）：纯逻辑与源码静态断言，
+  无后端可跑；`test_sidecar_copy_scan.py`（14 条，自带完整桩宿主）：首次基线、无媒体候选仍复制、
+  游标推进与重启恢复、失败保留原游标、开关/strm_dir/本映射与跨映射重叠/危险扩展名/忽略/junk 护栏、
+  最小 `__new__` 实例兼容、配置保存读取。
+- 守卫有效性经缺陷版验证：代码评审阶段用变异检查发现并修复了 mkstemp 0600 权限、目标侧
+  `FileNotFoundError` 误判为源消失、跨映射 strm_dir 重叠与 120 秒重叠窗口无测试覆盖等问题，
+  并补充了对应回归用例。
 
 ---
 

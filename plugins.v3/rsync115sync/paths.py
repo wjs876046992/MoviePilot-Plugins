@@ -61,6 +61,11 @@ def dest_root(pair: Dict[str, Any]) -> str:
     return (pair.get("dest") or "").strip().rstrip("/")
 
 
+def strm_root(pair: Dict[str, Any]) -> str:
+    """映射的 strm 目录（已 rstrip("/")），未配置时为空串。"""
+    return (pair.get("strm_dir") or "").strip().rstrip("/")
+
+
 def split_pair_key(key: str, pairs: List[Dict[str, Any]]) -> Optional[tuple]:
     """
     把队列 key（形如 `任务名:相对路径`）还原成 (pair, 相对路径)。
@@ -279,6 +284,23 @@ def merge_force_anomalies(
     final_missing = [k for k in final_missing if k not in set(post_corrupt)]
     final_corrupt = [k for k in final_corrupt if k not in set(post_missing)]
     return final_missing, final_corrupt
+
+
+def paths_overlap(path_a: str, path_b: str) -> bool:
+    """
+    两个目录是否相同或互为祖先/后代（按 realpath + commonpath 判断）。
+
+    Whether two paths are equal or one is an ancestor of the other, resolved
+    through realpath so symlinked spellings of the same directory are caught.
+    """
+    if not path_a or not path_b:
+        return False
+    ra, rb = os.path.realpath(path_a), os.path.realpath(path_b)
+    try:
+        common = os.path.commonpath([ra, rb])
+    except ValueError:
+        return False
+    return common in (ra, rb)
 
 
 def pair_for_path(file_path: str, pairs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

@@ -171,6 +171,7 @@ def _ingest_stamp(file_path: str) -> float:
 # 这里用下划线别名导入，是为了让类体与既有调用点无需到处加模块前缀 ——
 # 类体在求值时能读到本模块的全局名字。
 from . import cd2 as _cd2  # noqa: E402
+from . import sidecar_copy as _sidecar_copy  # noqa: E402
 from . import strm as _strm  # noqa: E402
 from . import strm_ops as strm_ops_mod  # noqa: E402
 from .strm_ops import StrmOpsMixin  # noqa: E402
@@ -188,6 +189,7 @@ from .constants import (  # noqa: E402
     DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_MEDIA_EXTENSIONS,
     DEFAULT_RSYNC_TIMEOUT,
+    DEFAULT_SIDECAR_COPY_EXTENSIONS,
     DEFAULT_STRM_SUSPECT_REMIND_END_HOUR,
     DEFAULT_STRM_SUSPECT_REMIND_HOURS,
     DEFAULT_STRM_SUSPECT_REMIND_START_HOUR,
@@ -233,6 +235,9 @@ from .paths import (  # noqa: E402
     merge_force_anomalies as _merge_force_anomalies,
     pair_for_path as _pair_for_path,
     pair_name as _pair_name,
+    paths_overlap as _paths_overlap,
+    src_root as _src_root,
+    strm_root as _strm_root,
     success_keys_after_audit as _success_keys_after_audit,
     valid_extension as _wh_valid_extension,
     valid_exts_of as _valid_exts_of,
@@ -257,7 +262,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     plugin_name = "115网盘同步助手"
     plugin_desc = "需依赖 CloudDrive2 (CD2) 将 115 网盘挂载到本地宿主机并映射至 MoviePilot 容器。专为 CD2 挂载 115 打造：支持入库 N 小时冷却后同步、双向对账审计、关键字查找入库重试与手机端交互指令。"
     plugin_icon = "mdi-cloud-sync"
-    plugin_version = "1.0.1"
+    plugin_version = "1.1.0"
     plugin_author = "HermanWu"
 
     # rsync 退出码语义见 constants.TOLERATED_EXIT_CODES（含逐码说明）
@@ -273,6 +278,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     # `self.DEFAULT_*` call sites keep working and the class stays self-describing.
     DEFAULT_MEDIA_EXTENSIONS = DEFAULT_MEDIA_EXTENSIONS
     DEFAULT_EXCLUDE_PATTERNS = DEFAULT_EXCLUDE_PATTERNS
+    DEFAULT_SIDECAR_COPY_EXTENSIONS = DEFAULT_SIDECAR_COPY_EXTENSIONS
     DEFAULT_RSYNC_TIMEOUT = DEFAULT_RSYNC_TIMEOUT
     DEFAULT_TASK_TIMEOUT = DEFAULT_TASK_TIMEOUT
     DEFAULT_STRM_SUSPECT_REMIND_HOURS = DEFAULT_STRM_SUSPECT_REMIND_HOURS
@@ -476,6 +482,10 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         # 115's instant-upload (秒传) requires a complete file to hash.
         self._media_extensions: str = self.DEFAULT_MEDIA_EXTENSIONS
         self._exclude_patterns: str = self.DEFAULT_EXCLUDE_PATTERNS
+        self._sidecar_copy_extensions: str = self.DEFAULT_SIDECAR_COPY_EXTENSIONS
+        self._sidecar_copy_cursor: Dict[str, Dict[str, Any]] = {}
+        self._sidecar_skip_warned: Dict[str, str] = {}
+        self._sidecar_exts_warned_for: Optional[str] = None
         self._rsync_timeout: int = self.DEFAULT_RSYNC_TIMEOUT
         self._task_timeout: int = self.DEFAULT_TASK_TIMEOUT
 
@@ -615,6 +625,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             self._sync_pairs = config.get("sync_pairs") or []
             self._media_extensions = config.get("media_extensions") or self.DEFAULT_MEDIA_EXTENSIONS
             self._exclude_patterns = config.get("exclude_patterns") or self.DEFAULT_EXCLUDE_PATTERNS
+            self._sidecar_copy_extensions = str(
+                config.get("sidecar_copy_extensions")
+                or self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
             self._rsync_timeout = int(config.get("rsync_timeout") or self.DEFAULT_RSYNC_TIMEOUT)
             self._task_timeout = int(config.get("task_timeout") or self.DEFAULT_TASK_TIMEOUT)
             # 上传限流配置：允许用户按自己的风控容忍度调整
@@ -714,6 +727,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             newest = max(self._source_cursor.values())
             logger.info(f"[Rsync115Sync] 🔍 已恢复源端扫描游标：{len(self._source_cursor)} 个映射，"
                         f"最近一次推进于 {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(newest))}")
+        self._restore_sidecar_cursor()
 
         # 恢复 webhook 运行态（累计计数与最近一次报文摘要）。
         # 逐字段合并而不是整体替换：运行态字典跨版本会增加字段，整体替换会把
@@ -1710,11 +1724,50 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         """
         now_ts = time.time()
         total_added = 0
+        sidecar_cursor_map = getattr(self, "_sidecar_copy_cursor", None)
+        if not isinstance(sidecar_cursor_map, dict):
+            sidecar_cursor_map = {}
+        sidecar_exts: set = set()
+        raw_sidecar_exts = getattr(
+            self, "_sidecar_copy_extensions", self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
+        if any(bool(p.get("copy_sidecars", False)) for p in self._sync_pairs):
+            sidecar_exts, sidecar_rejected = _sidecar_copy.parse_extensions(
+                raw_sidecar_exts, self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
+            if (sidecar_rejected
+                    and getattr(self, "_sidecar_exts_warned_for", None) != raw_sidecar_exts):
+                self._sidecar_exts_warned_for = raw_sidecar_exts
+                logger.warning(
+                    f"[Rsync115Sync] 刮削文件扩展名忽略危险项: "
+                    f"{', '.join(sidecar_rejected)}（.strm 指针文件不可被覆盖）")
         for pair in self._sync_pairs:
             src_root = (pair.get("src") or "").strip().rstrip("/")
             pair_name = _pair_name(pair)
             if not src_root or not os.path.isdir(src_root):
                 continue
+
+            sidecar_active = False
+            sidecar_rels: List[str] = []
+            sidecar_strm = ""
+            sidecar_baseline = 0.0
+            sidecar_since = 0.0
+            if bool(pair.get("copy_sidecars", False)):
+                skip_reason = self._sidecar_copy_skip_reason(pair, self._sync_pairs)
+                if skip_reason:
+                    self._sidecar_warn_once(pair_name, skip_reason)
+                else:
+                    self._sidecar_clear_skip_warning(pair_name)
+                    sidecar_strm = _strm_root(pair)
+                    saved_cursor, saved_strm = _sidecar_copy.parse_cursor_entry(
+                        sidecar_cursor_map.get(pair_name))
+                    if saved_cursor <= 0.0 or saved_strm != sidecar_strm:
+                        sidecar_baseline = _today_start_ts()
+                        logger.info(
+                            f"[Rsync115Sync] [{pair_name}] 刮削文件复制基线取当日 0 点"
+                            f"（strm 目录={sidecar_strm}）")
+                    else:
+                        sidecar_baseline = saved_cursor
+                    sidecar_since = sidecar_baseline - self._SOURCE_CURSOR_OVERLAP_SECS
+                    sidecar_active = True
 
             # 游标缺失 = 该映射第一次扫描：用「当日 0 点」作基线。
             # 与 shell 的 `--since` 缺省一致，好处是**今天已入库的存量天然被覆盖**
@@ -1756,11 +1809,31 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                         # 只看 mtime 会让「保留旧时间戳的硬链接/cp -p」永久漏扫 ——
                         # 文件落地时刻晚于游标、mtime 却早于游标，每轮都被判"不新"。
                         # 实测漏掉过整季 14 集（v0.5.10）。详见 `_ingest_stamp` 的说明。
-                        if _ingest_stamp(full) <= since:
-                            continue
+                        stamp = _ingest_stamp(full)
                     except OSError:
                         continue
+                    if sidecar_active and stamp > sidecar_since:
+                        rel = os.path.relpath(full, src_root).replace(os.sep, "/")
+                        if self._is_sidecar_copy_candidate(pair_name, rel, sidecar_exts):
+                            sidecar_rels.append(rel)
+                    if stamp <= since:
+                        continue
                     candidates.append(full)
+
+            if sidecar_active:
+                next_cursor = sidecar_baseline
+                try:
+                    copy_result = self._copy_sidecars_for_pair(
+                        pair_name, src_root, sidecar_strm, sidecar_rels)
+                    if int(copy_result.get("failed", 0)) == 0:
+                        next_cursor = now_ts
+                except Exception as err:
+                    logger.warning(
+                        f"[Rsync115Sync] [{pair_name}] 刮削文件复制异常（已忽略，"
+                        f"下轮重试）: {err}")
+                new_entry = {"cursor": next_cursor, "strm_dir": sidecar_strm}
+                if sidecar_cursor_map.get(pair_name) != new_entry:
+                    sidecar_cursor_map[pair_name] = new_entry
 
             if not candidates:
                 # 没有任何候选也要推进游标：否则一个安静期很长的映射会让游标
@@ -1787,6 +1860,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
 
         self._source_scan_last = now_ts
         self.save_data("source_cursor", self._source_cursor)
+        self._sidecar_copy_cursor = sidecar_cursor_map
+        self.save_data("sidecar_copy_cursor", sidecar_cursor_map)
         self.save_data("source_scan_last", self._source_scan_last)
         if total_added:
             logger.info(f"[Rsync115Sync] 🔍 源端扫描：{total_added} 个新文件已入冷却队列"
@@ -1794,6 +1869,105 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         else:
             logger.debug(f"[Rsync115Sync] 源端扫描完成：无新文件（映射 {len(self._sync_pairs)} 组）")
         return total_added
+
+    def _restore_sidecar_cursor(self) -> None:
+        """从持久化恢复刮削伴生文件复制游标；损坏项回退到 0 以走当日 0 点基线。"""
+        saved_sidecar_cursor = self.get_data("sidecar_copy_cursor") or {}
+        restored: Dict[str, Dict[str, Any]] = {}
+        if isinstance(saved_sidecar_cursor, dict):
+            for key, value in saved_sidecar_cursor.items():
+                if isinstance(value, dict):
+                    cursor_ts, strm_value = _sidecar_copy.parse_cursor_entry(value)
+                    restored[str(key)] = {"cursor": cursor_ts, "strm_dir": strm_value}
+        self._sidecar_copy_cursor = restored
+
+    def _sidecar_copy_skip_reason(self, pair: Dict[str, Any],
+                                  all_pairs: List[Dict[str, Any]]) -> str:
+        """
+        刮削伴生文件复制的前置护栏；返回跳过原因，空串表示可执行。
+
+        Returns a skip reason when the pair cannot copy safely: missing src or
+        strm_dir, src overlapping strm_dir, or strm_dir overlapping another
+        mapping's src or strm_dir (which would feed copied files back into that
+        mapping's upload queue or let two mappings overwrite each other).
+        """
+        src_root = _src_root(pair)
+        strm_dir = _strm_root(pair)
+        if not src_root:
+            return "未填写本地源目录"
+        if not strm_dir:
+            return "未配置 strm 目录"
+        if _paths_overlap(src_root, strm_dir):
+            return "源目录与 strm 目录重叠"
+        for other in all_pairs or []:
+            if other is pair:
+                continue
+            if _paths_overlap(strm_dir, _src_root(other)):
+                return "strm 目录与其它映射的源目录重叠"
+            other_strm = _strm_root(other)
+            if other_strm and _paths_overlap(strm_dir, other_strm):
+                return "strm 目录与其它映射的 strm 目录重叠"
+        return ""
+
+    def _sidecar_warn_once(self, pair_name: str, reason: str) -> None:
+        """同一原因只告警一次，原因不变时后续轮次降级 debug，避免刷屏。"""
+        warned = getattr(self, "_sidecar_skip_warned", None)
+        if not isinstance(warned, dict):
+            warned = {}
+            self._sidecar_skip_warned = warned
+        if warned.get(pair_name) != reason:
+            warned[pair_name] = reason
+            logger.warning(f"[Rsync115Sync] [{pair_name}] 刮削文件复制已跳过：{reason}")
+        else:
+            logger.debug(f"[Rsync115Sync] [{pair_name}] 刮削文件复制已跳过：{reason}")
+
+    def _sidecar_clear_skip_warning(self, pair_name: str) -> None:
+        """配置恢复正常后清除该映射的告警去重标记。"""
+        warned = getattr(self, "_sidecar_skip_warned", None)
+        if isinstance(warned, dict):
+            warned.pop(pair_name, None)
+
+    def _is_sidecar_copy_candidate(self, pair_name: str, rel: str,
+                                   sidecar_exts: set) -> bool:
+        """判断相对路径是否应作为刮削伴生文件复制候选（扩展名、垃圾文件与忽略规则）。"""
+        fn = rel.rsplit("/", 1)[-1]
+        if not _sidecar_copy.is_sidecar_name(fn, sidecar_exts):
+            return False
+        if _is_junk_file_name(fn):
+            return False
+        rules = getattr(self, "_ignored_rules", None) or []
+        if _ignore_is_ignored(f"{pair_name}:{rel}", rules):
+            return False
+        return True
+
+    def _copy_sidecars_for_pair(self, pair_name: str, src_root: str,
+                                strm_dir: str, rels: List[str]) -> Dict[str, Any]:
+        """对单个映射执行侧车批量复制并按结果写日志。"""
+        result = _sidecar_copy.copy_sidecar_files(src_root, strm_dir, rels)
+        copied = int(result.get("copied", 0))
+        skipped = int(result.get("skipped", 0))
+        gone = int(result.get("gone", 0))
+        failed = int(result.get("failed", 0))
+        if failed:
+            failed_paths = list(result.get("failed_paths") or [])
+            first_rel = failed_paths[0] if failed_paths else ""
+            first_err = (result.get("errors") or {}).get(first_rel, "")
+            logger.warning(
+                f"[Rsync115Sync] [{pair_name}] 刮削文件复制失败 {failed} 个"
+                f"（复制 {copied}，跳过 {skipped}）: {_brief_paths(failed_paths)}"
+                + (f"；首个错误: {first_rel}: {first_err}" if first_err else ""))
+        elif copied:
+            logger.info(
+                f"[Rsync115Sync] [{pair_name}] 刮削文件已复制到 strm 目录: "
+                f"复制 {copied}，跳过 {skipped}"
+                + (f"，源已消失 {gone}" if gone else ""))
+        elif rels:
+            logger.debug(
+                f"[Rsync115Sync] [{pair_name}] 刮削文件无需复制: 跳过 {skipped}"
+                + (f"，源已消失 {gone}" if gone else ""))
+        else:
+            logger.debug(f"[Rsync115Sync] [{pair_name}] 刮削文件复制：本轮无候选")
+        return result
 
 
     def get_service(self) -> List[Dict[str, Any]]:
@@ -2429,6 +2603,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 "sync_pairs": self._sync_pairs,
                 "media_extensions": self._media_extensions,
                 "exclude_patterns": self._exclude_patterns,
+                "sidecar_copy_extensions": getattr(
+                    self, "_sidecar_copy_extensions", self.DEFAULT_SIDECAR_COPY_EXTENSIONS),
                 "rsync_timeout": self._rsync_timeout,
                 "task_timeout": self._task_timeout,
                 "rate_limit_enabled": self._rate_limit_enabled,
@@ -2458,6 +2634,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         self._sync_pairs = config.get("sync_pairs") or []
         self._media_extensions = config.get("media_extensions") or self.DEFAULT_MEDIA_EXTENSIONS
         self._exclude_patterns = config.get("exclude_patterns") or self.DEFAULT_EXCLUDE_PATTERNS
+        raw_sidecar_exts = config.get("sidecar_copy_extensions")
+        self._sidecar_copy_extensions = str(
+            raw_sidecar_exts if str(raw_sidecar_exts or "").strip()
+            else self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
+        config["sidecar_copy_extensions"] = self._sidecar_copy_extensions
         self._rsync_timeout = int(config.get("rsync_timeout") or self.DEFAULT_RSYNC_TIMEOUT)
         self._task_timeout = int(config.get("task_timeout") or self.DEFAULT_TASK_TIMEOUT)
         # 上传限流配置：允许用户按自己的风控容忍度调整
