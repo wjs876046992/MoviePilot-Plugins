@@ -61,6 +61,11 @@ def dest_root(pair: Dict[str, Any]) -> str:
     return (pair.get("dest") or "").strip().rstrip("/")
 
 
+def strm_root(pair: Dict[str, Any]) -> str:
+    """映射的 strm 目录（已 rstrip("/")），未配置时为空串。"""
+    return (pair.get("strm_dir") or "").strip().rstrip("/")
+
+
 def split_pair_key(key: str, pairs: List[Dict[str, Any]]) -> Optional[tuple]:
     """
     把队列 key（形如 `任务名:相对路径`）还原成 (pair, 相对路径)。

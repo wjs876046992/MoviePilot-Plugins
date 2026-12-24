@@ -237,6 +237,7 @@ from .paths import (  # noqa: E402
     pair_name as _pair_name,
     paths_overlap as _paths_overlap,
     src_root as _src_root,
+    strm_root as _strm_root,
     success_keys_after_audit as _success_keys_after_audit,
     valid_extension as _wh_valid_extension,
     valid_exts_of as _valid_exts_of,
@@ -481,10 +482,10 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         # 115's instant-upload (秒传) requires a complete file to hash.
         self._media_extensions: str = self.DEFAULT_MEDIA_EXTENSIONS
         self._exclude_patterns: str = self.DEFAULT_EXCLUDE_PATTERNS
-        # 刮削伴生文件复制到 strm 目录：全局扩展名与按映射游标
         self._sidecar_copy_extensions: str = self.DEFAULT_SIDECAR_COPY_EXTENSIONS
         self._sidecar_copy_cursor: Dict[str, Dict[str, Any]] = {}
-        self._sidecar_skip_warned: set = set()
+        self._sidecar_skip_warned: Dict[str, str] = {}
+        self._sidecar_exts_warned_for: Optional[str] = None
         self._rsync_timeout: int = self.DEFAULT_RSYNC_TIMEOUT
         self._task_timeout: int = self.DEFAULT_TASK_TIMEOUT
 
@@ -726,25 +727,13 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             newest = max(self._source_cursor.values())
             logger.info(f"[Rsync115Sync] 🔍 已恢复源端扫描游标：{len(self._source_cursor)} 个映射，"
                         f"最近一次推进于 {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(newest))}")
-        # 恢复刮削伴生文件复制游标（独立于源端扫描游标，失败不推进）
         saved_sidecar_cursor = self.get_data("sidecar_copy_cursor") or {}
         if isinstance(saved_sidecar_cursor, dict):
             restored: Dict[str, Dict[str, Any]] = {}
             for key, value in saved_sidecar_cursor.items():
                 if isinstance(value, dict):
-                    try:
-                        cursor_ts = float(value.get("cursor") or 0.0)
-                    except (TypeError, ValueError):
-                        cursor_ts = 0.0
-                    restored[str(key)] = {
-                        "cursor": cursor_ts,
-                        "strm_dir": str(value.get("strm_dir") or ""),
-                    }
-                else:
-                    try:
-                        restored[str(key)] = {"cursor": float(value), "strm_dir": ""}
-                    except (TypeError, ValueError):
-                        continue
+                    cursor_ts, strm_value = _sidecar_copy.parse_cursor_entry(value)
+                    restored[str(key)] = {"cursor": cursor_ts, "strm_dir": strm_value}
             self._sidecar_copy_cursor = restored
 
         # 恢复 webhook 运行态（累计计数与最近一次报文摘要）。
@@ -1745,15 +1734,18 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         sidecar_cursor_map = getattr(self, "_sidecar_copy_cursor", None)
         if not isinstance(sidecar_cursor_map, dict):
             sidecar_cursor_map = {}
-            self._sidecar_copy_cursor = sidecar_cursor_map
+        sidecar_exts: set = set()
         raw_sidecar_exts = getattr(
             self, "_sidecar_copy_extensions", self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
-        sidecar_exts, sidecar_rejected = _sidecar_copy.parse_extensions(
-            raw_sidecar_exts, self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
-        if sidecar_rejected:
-            logger.warning(
-                f"[Rsync115Sync] 刮削文件扩展名忽略危险项: "
-                f"{', '.join(sidecar_rejected)}（.strm 指针文件不可被覆盖）")
+        if any(bool(p.get("copy_sidecars", False)) for p in self._sync_pairs):
+            sidecar_exts, sidecar_rejected = _sidecar_copy.parse_extensions(
+                raw_sidecar_exts, self.DEFAULT_SIDECAR_COPY_EXTENSIONS)
+            if (sidecar_rejected
+                    and getattr(self, "_sidecar_exts_warned_for", None) != raw_sidecar_exts):
+                self._sidecar_exts_warned_for = raw_sidecar_exts
+                logger.warning(
+                    f"[Rsync115Sync] 刮削文件扩展名忽略危险项: "
+                    f"{', '.join(sidecar_rejected)}（.strm 指针文件不可被覆盖）")
         for pair in self._sync_pairs:
             src_root = (pair.get("src") or "").strip().rstrip("/")
             pair_name = _pair_name(pair)
@@ -1771,18 +1763,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                     self._sidecar_warn_once(pair_name, skip_reason)
                 else:
                     self._sidecar_clear_skip_warning(pair_name)
-                    sidecar_strm = (pair.get("strm_dir") or "").strip().rstrip("/")
-                    saved_entry = sidecar_cursor_map.get(pair_name)
-                    saved_cursor = 0.0
-                    saved_strm = ""
-                    if isinstance(saved_entry, dict):
-                        try:
-                            saved_cursor = float(saved_entry.get("cursor") or 0.0)
-                        except (TypeError, ValueError):
-                            saved_cursor = 0.0
-                        saved_strm = str(saved_entry.get("strm_dir") or "")
-                    elif isinstance(saved_entry, (int, float)):
-                        saved_cursor = float(saved_entry)
+                    sidecar_strm = _strm_root(pair)
+                    saved_cursor, saved_strm = _sidecar_copy.parse_cursor_entry(
+                        sidecar_cursor_map.get(pair_name))
                     if saved_cursor <= 0.0 or saved_strm != sidecar_strm:
                         sidecar_baseline = _today_start_ts()
                         logger.info(
@@ -1833,37 +1816,31 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                         # 只看 mtime 会让「保留旧时间戳的硬链接/cp -p」永久漏扫 ——
                         # 文件落地时刻晚于游标、mtime 却早于游标，每轮都被判"不新"。
                         # 实测漏掉过整季 14 集（v0.5.10）。详见 `_ingest_stamp` 的说明。
-                        # 同一趟遍历里复用这次 stat 判断侧车候选，不重复 stat。
                         stamp = _ingest_stamp(full)
                     except OSError:
                         continue
                     if sidecar_active and stamp > sidecar_since:
-                        if self._is_sidecar_copy_candidate(
-                                pair_name, src_root, full, fn, sidecar_exts):
-                            rel = os.path.relpath(full, src_root).replace(os.sep, "/")
+                        rel = os.path.relpath(full, src_root).replace(os.sep, "/")
+                        if self._is_sidecar_copy_candidate(pair_name, rel, sidecar_exts):
                             sidecar_rels.append(rel)
                     if stamp <= since:
                         continue
                     candidates.append(full)
 
-            # 刮削伴生文件复制：放在无媒体候选的早退 continue 之前，且整段独立
-            # try/except，任何失败都不影响媒体入库与 source_cursor 持久化。
             if sidecar_active:
+                next_cursor = sidecar_baseline
                 try:
                     copy_result = self._copy_sidecars_for_pair(
                         pair_name, src_root, sidecar_strm, sidecar_rels)
                     if int(copy_result.get("failed", 0)) == 0:
-                        sidecar_cursor_map[pair_name] = {
-                            "cursor": now_ts, "strm_dir": sidecar_strm}
-                    else:
-                        sidecar_cursor_map[pair_name] = {
-                            "cursor": sidecar_baseline, "strm_dir": sidecar_strm}
+                        next_cursor = now_ts
                 except Exception as err:
                     logger.warning(
                         f"[Rsync115Sync] [{pair_name}] 刮削文件复制异常（已忽略，"
                         f"下轮重试）: {err}")
-                    sidecar_cursor_map[pair_name] = {
-                        "cursor": sidecar_baseline, "strm_dir": sidecar_strm}
+                new_entry = {"cursor": next_cursor, "strm_dir": sidecar_strm}
+                if sidecar_cursor_map.get(pair_name) != new_entry:
+                    sidecar_cursor_map[pair_name] = new_entry
 
             if not candidates:
                 # 没有任何候选也要推进游标：否则一个安静期很长的映射会让游标
@@ -1890,6 +1867,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
 
         self._source_scan_last = now_ts
         self.save_data("source_cursor", self._source_cursor)
+        self._sidecar_copy_cursor = sidecar_cursor_map
         self.save_data("sidecar_copy_cursor", sidecar_cursor_map)
         self.save_data("source_scan_last", self._source_scan_last)
         if total_added:
@@ -1910,7 +1888,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         mapping's upload queue or let two mappings overwrite each other).
         """
         src_root = _src_root(pair)
-        strm_dir = (pair.get("strm_dir") or "").strip().rstrip("/")
+        strm_dir = _strm_root(pair)
         if not src_root:
             return "未填写本地源目录"
         if not strm_dir:
@@ -1922,20 +1900,19 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 continue
             if _paths_overlap(strm_dir, _src_root(other)):
                 return "strm 目录与其它映射的源目录重叠"
-            other_strm = (other.get("strm_dir") or "").strip().rstrip("/")
+            other_strm = _strm_root(other)
             if other_strm and _paths_overlap(strm_dir, other_strm):
                 return "strm 目录与其它映射的 strm 目录重叠"
         return ""
 
     def _sidecar_warn_once(self, pair_name: str, reason: str) -> None:
-        """配置类跳过原因首次告警、后续轮次降级 debug，避免每轮刷屏。"""
+        """同一原因只告警一次，原因不变时后续轮次降级 debug，避免刷屏。"""
         warned = getattr(self, "_sidecar_skip_warned", None)
-        if not isinstance(warned, set):
-            warned = set()
+        if not isinstance(warned, dict):
+            warned = {}
             self._sidecar_skip_warned = warned
-        key = (pair_name, reason)
-        if key not in warned:
-            warned.add(key)
+        if warned.get(pair_name) != reason:
+            warned[pair_name] = reason
             logger.warning(f"[Rsync115Sync] [{pair_name}] 刮削文件复制已跳过：{reason}")
         else:
             logger.debug(f"[Rsync115Sync] [{pair_name}] 刮削文件复制已跳过：{reason}")
@@ -1943,21 +1920,17 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
     def _sidecar_clear_skip_warning(self, pair_name: str) -> None:
         """配置恢复正常后清除该映射的告警去重标记。"""
         warned = getattr(self, "_sidecar_skip_warned", None)
-        if isinstance(warned, set):
-            for item in [x for x in warned if x[0] == pair_name]:
-                warned.discard(item)
+        if isinstance(warned, dict):
+            warned.pop(pair_name, None)
 
-    def _is_sidecar_copy_candidate(self, pair_name: str, src_root: str,
-                                   full: str, fn: str,
+    def _is_sidecar_copy_candidate(self, pair_name: str, rel: str,
                                    sidecar_exts: set) -> bool:
-        """判断扫描到的文件是否应作为刮削伴生文件复制候选。"""
+        """判断相对路径是否应作为刮削伴生文件复制候选（扩展名、垃圾文件与忽略规则）。"""
+        fn = rel.rsplit("/", 1)[-1]
         if not _sidecar_copy.is_sidecar_name(fn, sidecar_exts):
             return False
         if _is_junk_file_name(fn):
             return False
-        if os.path.islink(full):
-            return False
-        rel = os.path.relpath(full, src_root).replace(os.sep, "/")
         rules = getattr(self, "_ignored_rules", None) or []
         if _ignore_is_ignored(f"{pair_name}:{rel}", rules):
             return False

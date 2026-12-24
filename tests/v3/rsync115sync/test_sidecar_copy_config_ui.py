@@ -51,10 +51,12 @@ def test_global_extension_input_is_stacked_and_not_behind_advanced():
     assert "showAdvanced" not in field
     assert 'label=' not in field
 
-    # 输入框放在映射卡片 v-for 循环之外（全局只渲染一次，且在列表上方）
     pos_field = _CONFIG_VUE.index('v-model="config.sidecar_copy_extensions"')
     pos_loop = _CONFIG_VUE.index('v-for="(pair, idx) in config.sync_pairs"')
     assert pos_field < pos_loop
+    # 外层卡片容器也没有挂 v-if="showAdvanced"
+    card_open = _CONFIG_VUE.rfind('<div class="settings-group-card', 0, pos_field)
+    assert card_open > 0 and "showAdvanced" not in _CONFIG_VUE[card_open:pos_field]
 
 
 def test_default_matches_constants_and_addpair_sets_false():

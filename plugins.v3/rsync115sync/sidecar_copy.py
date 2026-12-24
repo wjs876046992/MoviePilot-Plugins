@@ -23,6 +23,22 @@ from typing import Dict, Iterable, List, Set, Tuple
 _FORBIDDEN_EXTS = {"strm"}
 
 
+def parse_cursor_entry(entry: object) -> Tuple[float, str]:
+    """
+    把持久化的单个侧车游标项解析为 (cursor, strm_dir)。
+
+    Parse one persisted cursor entry into `(cursor_ts, strm_dir)`. Non-dict or
+    corrupt values yield `(0.0, "")` so callers fall back to the initial baseline.
+    """
+    if not isinstance(entry, dict):
+        return 0.0, ""
+    try:
+        cursor_ts = float(entry.get("cursor") or 0.0)
+    except (TypeError, ValueError):
+        cursor_ts = 0.0
+    return cursor_ts, str(entry.get("strm_dir") or "")
+
+
 def parse_extensions(raw: str, default: str) -> Tuple[Set[str], List[str]]:
     """
     解析扩展名配置，返回 (允许的扩展名集合, 被剔除的危险扩展名列表)。
@@ -109,14 +125,13 @@ def copy_sidecar_file(src_root: str, strm_dir: str, rel_path: str,
         return "gone"
     if stat.S_ISLNK(src_lstat.st_mode) or not stat.S_ISREG(src_lstat.st_mode):
         return "skipped"
-    src_stat = src_lstat
 
     try:
         dst_stat = os.stat(dst_path)
     except OSError:
         dst_stat = None
     if (dst_stat is not None and stat.S_ISREG(dst_stat.st_mode)
-            and should_skip_copy(src_stat.st_size, src_stat.st_mtime,
+            and should_skip_copy(src_lstat.st_size, src_lstat.st_mtime,
                                  dst_stat.st_size, dst_stat.st_mtime,
                                  tolerance=mtime_tolerance)):
         return "skipped"
@@ -127,7 +142,7 @@ def copy_sidecar_file(src_root: str, strm_dir: str, rel_path: str,
     try:
         with os.fdopen(fd, "wb") as out_fh, open(src_path, "rb") as in_fh:
             shutil.copyfileobj(in_fh, out_fh, length=1024 * 1024)
-        shutil.copystat(src_path, tmp_path)
+        os.utime(tmp_path, ns=(src_lstat.st_atime_ns, src_lstat.st_mtime_ns))
         os.replace(tmp_path, dst_path)
     except BaseException:
         try:
