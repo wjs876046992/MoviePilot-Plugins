@@ -74,6 +74,7 @@ from .constants import (  # noqa: E402
     P115_PAN_MAPPING_FIELD as _P115_PAN_MAPPING_FIELD,
     RETRY_KEYWORD_LIMIT as _RETRY_KEYWORD_LIMIT,
     MAX_LOGGED_PATHS as _MAX_LOGGED_PATHS,
+    STRM_GENERATOR_DEFAULT as _STRM_GENERATOR_DEFAULT,
 )
 from .paths import (  # noqa: E402
     brief_paths as _brief_paths,
@@ -367,6 +368,28 @@ class StrmOpsMixin:
             # 台账是辅助设施，写失败绝不能让同步流程中断
             logger.debug(f"[Rsync115Sync] 记录同步成功时刻失败（已忽略）: {key}: {e}")
 
+    def _retire_strm_watch_if_disabled(self) -> int:
+        """
+        交叉验证关闭时，把观察中的条目 retire 到 `done`（不留在 pending_verify）。
+
+        关闭语义是「本插件不再因等 .strm 判疑似」：如果仍留在观察清单里，
+        看板会一直显示旧观察数，且清理的 `key_blocked` 会一直阻止这些文件所在
+        目录被清理。注意：清理本身仍要求 `strm_exists` 为真，所以 retire 到
+        `done` 不会在没有 .strm 时多删任何一个源文件。
+        """
+        watch = getattr(self, "_strm_watch", None)
+        if not watch:
+            return 0
+        keys = list(watch.keys())
+        now_ts = time.time()
+        for k in keys:
+            _store_mod.retire_key(watch, k, synced_at=now_ts)
+        try:
+            self.save_data("strm_watch", watch)
+        except Exception:
+            pass
+        return len(keys)
+
     def _strm_arm_watch(self, keys: List[str]) -> int:
         """
         同步成功后把文件登记进「待观察」清单（宽限期从现在起算）。
@@ -381,6 +404,26 @@ class StrmOpsMixin:
         The regenerate marker is invalidated here: a fresh transfer means any earlier
         "already asked the helper" note no longer describes this file's situation.
         """
+        # 交叉验证关闭时：不登记观察，直接把成功文件落终态 done。
+        # 放在 _strm_watchable 过滤之前，确保非视频/未配 strm_dir 的同步成功文件
+        # 也落终态，不残留 candidate / pending_verify 行。
+        if not getattr(self, "_strm_check_enabled", True):
+            ledger = getattr(self, "_ledger", None)
+            now_ts = time.time()
+            for k in keys:
+                # 先写目标状态再摘源缓存（顺序与 store.move_key 一致）：
+                # 调用方 _settle_candidate_batch 已摘过缓存，这里幂等再摘一次即可；
+                # retire 对不在缓存里的 key 不生效，因此显式 upsert 兜底。
+                if ledger is not None:
+                    try:
+                        ledger.upsert(k, _store_mod.STATUS_DONE, synced_at=now_ts)
+                    except Exception:
+                        pass
+                pending = getattr(self, "_pending_queue", None)
+                if pending is not None:
+                    _store_mod.forget_key(pending, k)
+            return 0
+
         armed = 0
         skipped_non_video = 0
         now_ts = time.time()
@@ -1858,6 +1901,8 @@ class StrmOpsMixin:
         Cheap readiness probe so the dashboard can disable the button **and say why**;
         a button that silently does nothing on click is worse than a disabled one.
         """
+        if getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT) != "p115":
+            return {"ready": False, "reason": "当前使用外部工具生成 strm，无需助手补生成"}
         ok, reason = self._helper_running()
         if not ok:
             return {"ready": False, "reason": reason}
@@ -1900,7 +1945,8 @@ class StrmOpsMixin:
         """
         # 没在用交叉验证的两种情形：总开关关闭、以及没有任何映射配 strm 目录。
         # 后者才是真正的门槛 —— 只有配了 strm_dir 的映射才在等 .strm 出现。
-        if not getattr(self, "_strm_check_enabled", True):
+        if (not getattr(self, "_strm_check_enabled", True)
+                or getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT) != "p115"):
             return {"needed": False, "ok": True, "reason": "", "checked_at": 0.0}
         if not any((p.get("strm_dir") or "").strip()
                    for p in (getattr(self, "_sync_pairs", None) or [])):
@@ -1958,6 +2004,10 @@ class StrmOpsMixin:
 
         :param force: 忽略节流立即探测。启动首查用它 —— 那一次与 30 分钟窗口无关。
         """
+        if getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT) != "p115":
+            self._helper_health_state = {"needed": False, "ok": True, "reason": "", "checked_at": 0.0}
+            self._helper_health_notified = False
+            return self._helper_health_state
         now_ts = time.time()
         if not force and (now_ts - getattr(self, "_helper_health_last", 0.0)
                           < _HELPER_HEALTH_INTERVAL):
@@ -2221,6 +2271,10 @@ class StrmOpsMixin:
 
         只接受已在疑似清单中的 key（与 /strm_retry 同一道越权护栏）。
         """
+        if getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT) != "p115":
+            return {"success": False,
+                    "message": "当前选择「外部工具生成 strm」，不使用 P115StrmHelper 补生成；"
+                               "请等待外部工具生成 .strm（出现后会自动解除），或确认后「删旧重传」。"}
         payload = body or {}
         keys = list(self._strm_suspects.keys()) if payload.get("all") else (payload.get("keys") or [])
         if not keys:

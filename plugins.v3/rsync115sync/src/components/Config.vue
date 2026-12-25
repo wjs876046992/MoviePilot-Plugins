@@ -597,7 +597,7 @@
 
         <!-- 依赖边界对照表：本模块是「核心不依赖、可选增强依赖」的典型，
              分开列出来，避免用户以为整个功能都要装 P115StrmHelper -->
-        <div class="dep-split radius-sm mb-3" v-show="showAdvanced">
+        <div v-if="config.strm_generator !== 'external'" class="dep-split radius-sm mb-3" v-show="showAdvanced">
           <div class="dep-split-row">
             <v-chip size="x-small" color="success" variant="tonal" class="font-weight-bold flex-shrink-0">
               本插件独立完成
@@ -619,7 +619,7 @@
           </div>
         </div>
 
-        <CollapsibleNote title="「先尝试生成 strm」的启用前提（两处都要配）" class="mb-3" v-show="showAdvanced">
+        <CollapsibleNote v-if="config.strm_generator !== 'external'" title="「先尝试生成 strm」的启用前提（两处都要配）" class="mb-3" v-show="showAdvanced">
           <b>①</b> 上方目录映射里为该映射填写「<b>网盘目录</b>」
           （115 网盘里的真实路径，与本地 strm 目录是两棵独立的树，无法自动推导）；
           <br><b>②</b> 该网盘路径必须已在 P115StrmHelper 的<b>「全量同步路径」</b>里配置过 ——
@@ -643,10 +643,36 @@
             <div>
               <div class="font-weight-bold text-body-2">启用 strm 交叉验证</div>
               <div class="text-caption text-medium-emphasis">
-                关闭后不再观察与扫描，已有的疑似清单保留不动
+                关闭后不再因等不到 .strm 判疑似，已有的观察条目结清为已同步；
+                本地仍检查 .strm 是否存在（供「确认后清理源文件」和重传结果确认使用）
               </div>
             </div>
             <v-switch v-model="config.strm_check_enabled" color="primary" inset hide-details density="compact"></v-switch>
+          </div>
+          <div v-if="config.strm_check_enabled" class="setting-row setting-row-stacked row-pad-x py-3 border-b">
+            <div>
+              <div class="font-weight-bold text-body-2">.strm 生成方式</div>
+              <div class="text-caption text-medium-emphasis">
+                决定「谁来生成 .strm」：选外部工具时由你指定的外部工具负责生成，本插件只检查结果，不检测也不命令 P115StrmHelper
+              </div>
+            </div>
+            <v-select
+              v-model="config.strm_generator"
+              :items="[
+                { title: 'P115StrmHelper（支持一键补生成）', value: 'p115' },
+                { title: '外部工具（如 LitePan）', value: 'external' },
+              ]"
+              variant="outlined"
+              density="compact"
+              class="mt-2 max-field"
+              hide-details
+            ></v-select>
+            <div v-if="config.strm_generator === 'external'" class="text-caption text-success mt-1">
+              已选外部工具生成：.strm 出现后自动解除观察，不显示「助手未运行」告警，也不显示「先尝试生成 strm」按钮。
+            </div>
+            <div v-else class="text-caption text-medium-emphasis mt-1">
+              已选 P115StrmHelper：支持看板「先尝试生成 strm」补生成与助手未运行提醒（需助手已安装并启用）。
+            </div>
           </div>
           <div class="setting-row setting-row-stacked row-pad-x py-3 border-b">
             <div>
@@ -910,6 +936,7 @@ const config = ref({
   // 从未存过、或返回体缺字段，v-model 绑定 undefined 会让开关显示为关闭 ——
   // 而实际默认是开启的。显式声明默认值，保持界面与后端一致。
   strm_check_enabled: true,
+  strm_generator: 'p115',
   strm_grace_minutes: 5,
   strm_suspect_remind_hours: 2,
   strm_suspect_remind_start_hour: 9,

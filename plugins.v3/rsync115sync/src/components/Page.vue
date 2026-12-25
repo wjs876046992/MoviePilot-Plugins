@@ -479,7 +479,7 @@
             <div class="legend-row d-flex flex-wrap align-center ga-x-2 ga-y-1">
               <v-chip size="x-small" color="warning" variant="tonal" class="font-weight-bold legend-state">疑似异常</v-chip>
               <span class="text-medium-emphasis">同步报告成功，但观察期内一直没看到 .strm</span>
-              <span class="legend-next">· 先点「先尝试生成 strm」；仍未生成再「删旧重传」</span>
+              <span class="legend-next"><template v-if="isExternalGenerator">外部工具生成 strm 后会自动解除；仍未生成可「删旧重传」</template><template v-else>· 先点「先尝试生成 strm」；仍未生成再「删旧重传」</template></span>
             </div>
             <div class="legend-row d-flex flex-wrap align-center ga-x-2 ga-y-1">
               <v-chip size="x-small" color="error" variant="tonal" class="font-weight-bold legend-state">待同步 / 文件残缺</v-chip>
@@ -816,7 +816,7 @@
                    不派发鼠标事件，tooltip 永远不会弹出 —— 用户只能看到一个灰按钮，
                    完全不知道要配什么。原因必须直接显示在按钮旁边。 -->
               <v-btn
-                v-if="strmSuspectCount"
+                v-if="strmSuspectCount && !isExternalGenerator"
                 size="x-small"
                 variant="tonal"
                 color="success"
@@ -858,7 +858,7 @@
                  tooltip 弹不出来；而用户最需要的恰恰是「为什么点不了、我该配什么」。
                  同时给出可复制的配置指引，避免只报「不可用」让人无从下手。 -->
             <v-alert
-              v-if="strmSuspectCount && !helperReady"
+              v-if="strmSuspectCount && !helperReady && !isExternalGenerator"
               type="warning"
               variant="tonal"
               density="compact"
@@ -1035,6 +1035,7 @@
                   </v-chip>
                   <v-chip v-else size="x-small" color="warning" variant="flat" class="font-weight-bold">疑似异常</v-chip>
                   <v-btn
+                    v-if="!isExternalGenerator"
                     size="x-small"
                     variant="tonal"
                     color="success"
@@ -1427,6 +1428,7 @@ const statusData = ref({
   // 助手就绪状态（含不可用原因）。哪些文件已请求过补生成，由 `/items` 的
   // suspect 条目（gen_requested）携带，不再单独下发一份映射。
   strm_gen_dir_limit: 20,
+  strm_generator: 'p115',
   strm_helper_ok: { ready: false, reason: '' },
   // 助手健康（有无人在生成 .strm）。与 strm_helper_ok 是两个问题：
   // 那个决定「先尝试生成 strm」按钮能不能点，这个决定要不要挂"可能大面积误报"横幅。
@@ -1647,6 +1649,7 @@ const strmWatchingEntries = computed(() => {
 const strmConfigured = computed(() => statusData.value.strm_check_enabled !== false)
 const strmSuspectKeys = computed(() => (strmPageData.value.items || []).map((it) => it.key))
 
+const isExternalGenerator = computed(() => (statusData.value.strm_generator || 'p115') !== 'p115')
 const helperReady = computed(() => statusData.value.strm_helper_ok?.ready === true)
 const helperReason = computed(
   () => statusData.value.strm_helper_ok?.reason || 'strm 助手未就绪'
@@ -2179,7 +2182,7 @@ async function scanStrm() {
       }
       msg += `\n\n💡 缺 strm 有三种可能，处理方式不同：\n` +
         `• 从未上传的存量文件 → 用 /rsync_backfill 补传\n` +
-        `• strm 助手漏生成 → 点「先尝试生成 strm」，成本最低，多半能直接解决\n` +
+        `• strm 工具漏生成 → ${isExternalGenerator.value ? '等待外部工具生成或手动触发它扫描' : '点「先尝试生成 strm」，成本最低，多半能直接解决'}\n` +
         `• 上传了但 CD2 假成功 → 补生成后仍无 strm，才需要「删旧重传」`
       strmScanMsg.value = msg
     } else {

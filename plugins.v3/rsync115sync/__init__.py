@@ -215,6 +215,8 @@ from .constants import (  # noqa: E402
     AUTO_RETRY_LIMIT_DEFAULT as _AUTO_RETRY_LIMIT_DEFAULT,
     SIDECAR_EXTS as _SIDECAR_EXTS,
     STRM_CHECK_INTERVAL as _STRM_CHECK_INTERVAL,
+    STRM_GENERATOR_DEFAULT as _STRM_GENERATOR_DEFAULT,
+    STRM_GENERATOR_VALUES as _STRM_GENERATOR_VALUES,
     STRM_GEN_DIR_LIMIT,
     STRM_SCAN_LIMIT,
     STRM_VIDEO_EXTENSIONS,
@@ -251,6 +253,12 @@ from . import store as _store_mod  # noqa: E402
 from .store import Store as _Store  # noqa: E402
 
 _VIDEO_EXT_SET = {e.strip().lower() for e in STRM_VIDEO_EXTENSIONS.split(",") if e.strip()}
+
+
+def _normalize_strm_generator(value: Any) -> str:
+    """规范化 `.strm` 生成方式；未知值回退 p115（兼容老配置）。"""
+    val = str(value or "").strip().lower()
+    return val if val in _STRM_GENERATOR_VALUES else _STRM_GENERATOR_DEFAULT
 
 
 def _is_video_file(path: str) -> bool:
@@ -429,6 +437,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
 
         self._strm_grace_minutes: int = 5              # 宽限期（分钟），可配置
         self._strm_check_enabled: bool = True          # 总开关（有 strm_dir 的映射才实际生效）
+        self._strm_generator: str = "p115"             # .strm 生成方式：p115 / external
         self._strm_last_check: float = 0.0             # 上次巡检时间（节流）
         self._cleanup_last_run: float = 0.0
         self._strm_notified: bool = False              # 疑似清单是否已推送过通知
@@ -650,6 +659,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 self._auto_retry_limit = _AUTO_RETRY_LIMIT_DEFAULT
             # strm 交叉验证配置（总开关与宽限期；每映射的 strm_dir 在 sync_pairs 内）
             self._strm_check_enabled = bool(config.get("strm_check_enabled", True))
+            self._strm_generator = _normalize_strm_generator(
+                config.get("strm_generator", _STRM_GENERATOR_DEFAULT))
             self._strm_grace_minutes = self._read_grace_minutes(config)
             self._strm_suspect_remind_hours = max(
                 0, int(config.get("strm_suspect_remind_hours", self.DEFAULT_STRM_SUSPECT_REMIND_HOURS))
@@ -728,6 +739,8 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             logger.info(f"[Rsync115Sync] 🔍 已恢复源端扫描游标：{len(self._source_cursor)} 个映射，"
                         f"最近一次推进于 {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(newest))}")
         self._restore_sidecar_cursor()
+        if not self._strm_check_enabled:
+            self._retire_strm_watch_if_disabled()
 
         # 恢复 webhook 运行态（累计计数与最近一次报文摘要）。
         # 逐字段合并而不是整体替换：运行态字典跨版本会增加字段，整体替换会把
@@ -2587,6 +2600,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 # webhook（第二入库来源）：入口只认 `source=rsync115sync`，
                 # 无可配置项。曾有的渠道白名单已随其移除（DEVELOPMENT §4.0a）。
                 "strm_check_enabled": self._strm_check_enabled,
+                "strm_generator": getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT),
                 "strm_grace_minutes": self._strm_grace_minutes,
                 "strm_suspect_remind_hours": self._strm_suspect_remind_hours,
                 "strm_suspect_remind_start_hour": self._strm_suspect_remind_start_hour,
@@ -2664,6 +2678,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             self._auto_retry_limit = _AUTO_RETRY_LIMIT_DEFAULT
         # strm 交叉验证配置（与 init_plugin 保持一致）
         self._strm_check_enabled = bool(config.get("strm_check_enabled", True))
+        self._strm_generator = _normalize_strm_generator(
+            config.get("strm_generator", _STRM_GENERATOR_DEFAULT))
+        config["strm_generator"] = self._strm_generator
+        if not self._strm_check_enabled:
+            self._retire_strm_watch_if_disabled()
         self._strm_grace_minutes = self._read_grace_minutes(config)
         self._strm_suspect_remind_hours = max(
             0, int(config.get("strm_suspect_remind_hours", self.DEFAULT_STRM_SUSPECT_REMIND_HOURS))
@@ -3393,6 +3412,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 "strm_regrace_hours": _strm.REGRACE_HOURS,
                 "strm_grace_minutes": self._strm_grace_minutes,
                 "strm_check_enabled": self._strm_check_enabled,
+                "strm_generator": getattr(self, "_strm_generator", _STRM_GENERATOR_DEFAULT),
                 "strm_suspect_remind_hours": getattr(self, "_strm_suspect_remind_hours", self.DEFAULT_STRM_SUSPECT_REMIND_HOURS),
                 "strm_suspect_remind_start_hour": getattr(self, "_strm_suspect_remind_start_hour", self.DEFAULT_STRM_SUSPECT_REMIND_START_HOUR),
                 "strm_suspect_remind_end_hour": getattr(self, "_strm_suspect_remind_end_hour", self.DEFAULT_STRM_SUSPECT_REMIND_END_HOUR),

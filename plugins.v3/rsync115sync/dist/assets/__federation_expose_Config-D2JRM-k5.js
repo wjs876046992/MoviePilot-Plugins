@@ -105,27 +105,42 @@ const _hoisted_46 = {
 };
 const _hoisted_47 = { class: "row-pad-x py-3" };
 const _hoisted_48 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
-const _hoisted_49 = { class: "dep-split radius-sm mb-3" };
+const _hoisted_49 = {
+  key: 2,
+  class: "dep-split radius-sm mb-3"
+};
 const _hoisted_50 = { class: "dep-split-row" };
 const _hoisted_51 = { class: "dep-split-row" };
 const _hoisted_52 = { class: "settings-group-card radius-lg overflow-hidden" };
 const _hoisted_53 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
-const _hoisted_54 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
-const _hoisted_55 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
-const _hoisted_56 = {
+const _hoisted_54 = {
   key: 0,
   class: "setting-row setting-row-stacked row-pad-x py-3 border-b"
 };
-const _hoisted_57 = {
+const _hoisted_55 = {
   key: 0,
   class: "text-caption text-success mt-1"
 };
-const _hoisted_58 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3" };
-const _hoisted_59 = { class: "settings-group-card radius-lg overflow-hidden mt-4" };
-const _hoisted_60 = { class: "setting-row setting-row-stacked row-pad-x py-3" };
-const _hoisted_61 = { class: "text-caption text-primary mt-1" };
-const _hoisted_62 = { class: "wrap-anywhere" };
-const _hoisted_63 = { class: "wrap-anywhere" };
+const _hoisted_56 = {
+  key: 1,
+  class: "text-caption text-medium-emphasis mt-1"
+};
+const _hoisted_57 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
+const _hoisted_58 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
+const _hoisted_59 = {
+  key: 1,
+  class: "setting-row setting-row-stacked row-pad-x py-3 border-b"
+};
+const _hoisted_60 = {
+  key: 0,
+  class: "text-caption text-success mt-1"
+};
+const _hoisted_61 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3" };
+const _hoisted_62 = { class: "settings-group-card radius-lg overflow-hidden mt-4" };
+const _hoisted_63 = { class: "setting-row setting-row-stacked row-pad-x py-3" };
+const _hoisted_64 = { class: "text-caption text-primary mt-1" };
+const _hoisted_65 = { class: "wrap-anywhere" };
+const _hoisted_66 = { class: "wrap-anywhere" };
 const {ref,computed,watch,onMounted} = await importShared('vue');
 
 
@@ -224,6 +239,7 @@ const config = ref({
   // 从未存过、或返回体缺字段，v-model 绑定 undefined 会让开关显示为关闭 ——
   // 而实际默认是开启的。显式声明默认值，保持界面与后端一致。
   strm_check_enabled: true,
+  strm_generator: 'p115',
   strm_grace_minutes: 5,
   strm_suspect_remind_hours: 2,
   strm_suspect_remind_start_hour: 9,
@@ -489,6 +505,7 @@ return (_ctx, _cache) => {
   const _component_v_row = _resolveComponent("v-row");
   const _component_v_checkbox = _resolveComponent("v-checkbox");
   const _component_v_textarea = _resolveComponent("v-textarea");
+  const _component_v_select = _resolveComponent("v-select");
   const _component_v_card_text = _resolveComponent("v-card-text");
   const _component_v_spacer = _resolveComponent("v-spacer");
   const _component_v_card_actions = _resolveComponent("v-card-actions");
@@ -508,7 +525,7 @@ return (_ctx, _cache) => {
                 color: "primary",
                 size: "22"
               }, {
-                default: _withCtx(() => [...(_cache[32] || (_cache[32] = [
+                default: _withCtx(() => [...(_cache[33] || (_cache[33] = [
                   _createTextVNode("mdi-cloud-sync", -1)
                 ]))]),
                 _: 1
@@ -517,7 +534,7 @@ return (_ctx, _cache) => {
           ]),
           append: _withCtx(() => [
             _createElementVNode("div", _hoisted_3, [
-              _cache[36] || (_cache[36] = _createElementVNode("span", { class: "adv-label text-caption text-medium-emphasis" }, "高级设置", -1)),
+              _cache[37] || (_cache[37] = _createElementVNode("span", { class: "adv-label text-caption text-medium-emphasis" }, "高级设置", -1)),
               _createVNode(_component_v_switch, {
                 modelValue: showAdvanced.value,
                 "onUpdate:modelValue": _cache[0] || (_cache[0] = $event => ((showAdvanced).value = $event)),
@@ -538,7 +555,7 @@ return (_ctx, _cache) => {
             }, {
               default: _withCtx(() => [
                 _createVNode(_component_v_icon, { size: "18" }, {
-                  default: _withCtx(() => [...(_cache[37] || (_cache[37] = [
+                  default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
                     _createTextVNode("mdi-close", -1)
                   ]))]),
                   _: 1
@@ -547,7 +564,7 @@ return (_ctx, _cache) => {
                   activator: "parent",
                   location: "bottom"
                 }, {
-                  default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
+                  default: _withCtx(() => [...(_cache[39] || (_cache[39] = [
                     _createTextVNode("关闭配置", -1)
                   ]))]),
                   _: 1
@@ -560,14 +577,14 @@ return (_ctx, _cache) => {
             _createElementVNode("div", null, [
               _createVNode(_component_v_card_title, { class: "text-subtitle-1 font-weight-bold pa-0 d-flex align-center" }, {
                 default: _withCtx(() => [
-                  _cache[34] || (_cache[34] = _createTextVNode(" 115 网盘同步配置 ", -1)),
+                  _cache[35] || (_cache[35] = _createTextVNode(" 115 网盘同步配置 ", -1)),
                   _createVNode(_component_v_chip, {
                     size: "x-small",
                     color: "primary",
                     variant: "tonal",
                     class: "ml-2 font-weight-bold"
                   }, {
-                    default: _withCtx(() => [...(_cache[33] || (_cache[33] = [
+                    default: _withCtx(() => [...(_cache[34] || (_cache[34] = [
                       _createTextVNode("v1.1.1", -1)
                     ]))]),
                     _: 1
@@ -575,7 +592,7 @@ return (_ctx, _cache) => {
                 ]),
                 _: 1
               }),
-              _cache[35] || (_cache[35] = _createElementVNode("div", { class: "header-subtitle text-caption text-medium-emphasis" }, "设定 CD2 挂载目录映射、入库冷却缓冲策略与防假死参数", -1))
+              _cache[36] || (_cache[36] = _createElementVNode("div", { class: "header-subtitle text-caption text-medium-emphasis" }, "设定 CD2 挂载目录映射、入库冷却缓冲策略与防假死参数", -1))
             ])
           ]),
           _: 1
@@ -620,7 +637,7 @@ return (_ctx, _cache) => {
           default: _withCtx(() => [
             _createElementVNode("div", _hoisted_5, [
               _createElementVNode("div", _hoisted_6, [
-                _cache[39] || (_cache[39] = _createElementVNode("div", null, [
+                _cache[40] || (_cache[40] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用同步助手"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "总控主开关，开启后生效定时轮询与入库监听")
                 ], -1)),
@@ -634,7 +651,7 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               _createElementVNode("div", _hoisted_7, [
-                _cache[40] || (_cache[40] = _createElementVNode("div", null, [
+                _cache[41] || (_cache[41] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用入库监听"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "Webhook 入库监听的总闸，源端扫描另有开关")
                 ], -1)),
@@ -652,7 +669,7 @@ return (_ctx, _cache) => {
                   title: "怎么把入库推给本插件（Webhook）",
                   class: "mb-0"
                 }, {
-                  default: _withCtx(() => [...(_cache[41] || (_cache[41] = [
+                  default: _withCtx(() => [...(_cache[42] || (_cache[42] = [
                     _createTextVNode(" 在发送端（自建脚本、下载器回调等）把地址指向平台 webhook 入口，并带上本插件的收件人标识： ", -1),
                     _createElementVNode("br", null, null, -1),
                     _createElementVNode("code", { class: "wrap-anywhere" }, "http://<moviepilot地址>:3001/api/v1/webhook/?token=<API_TOKEN>&source=rsync115sync", -1),
@@ -686,20 +703,20 @@ return (_ctx, _cache) => {
               _createElementVNode("div", _hoisted_9, [
                 _createElementVNode("div", null, [
                   _createElementVNode("div", _hoisted_10, [
-                    _cache[43] || (_cache[43] = _createTextVNode(" 源端扫描入库 ", -1)),
+                    _cache[44] || (_cache[44] = _createTextVNode(" 源端扫描入库 ", -1)),
                     _createVNode(_component_v_chip, {
                       size: "x-small",
                       color: "primary",
                       variant: "tonal",
                       class: "ml-1 font-weight-bold"
                     }, {
-                      default: _withCtx(() => [...(_cache[42] || (_cache[42] = [
+                      default: _withCtx(() => [...(_cache[43] || (_cache[43] = [
                         _createTextVNode("主通道", -1)
                       ]))]),
                       _: 1
                     })
                   ]),
-                  _cache[44] || (_cache[44] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "遍历本地源目录发现新入库，不依赖任何外部通知", -1))
+                  _cache[45] || (_cache[45] = _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "遍历本地源目录发现新入库，不依赖任何外部通知", -1))
                 ]),
                 _createVNode(_component_v_switch, {
                   modelValue: config.value.source_scan_enabled,
@@ -711,7 +728,7 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               _createElementVNode("div", _hoisted_11, [
-                _cache[45] || (_cache[45] = _createElementVNode("div", null, [
+                _cache[46] || (_cache[46] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "发送通知"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "同步结果、疑似异常与催办提醒的推送总开关")
                 ], -1)),
@@ -725,7 +742,7 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               _withDirectives(_createElementVNode("div", _hoisted_12, [
-                _cache[46] || (_cache[46] = _createElementVNode("div", null, [
+                _cache[47] || (_cache[47] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "源端扫描 Cron 规则"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "多久扫一轮（默认 30 分钟）")
                 ], -1)),
@@ -746,7 +763,7 @@ return (_ctx, _cache) => {
                   title: "入库是怎么被发现的",
                   class: "mb-0"
                 }, {
-                  default: _withCtx(() => [...(_cache[47] || (_cache[47] = [
+                  default: _withCtx(() => [...(_cache[48] || (_cache[48] = [
                     _createTextVNode(" 本插件有", -1),
                     _createElementVNode("b", null, "两条", -1),
                     _createTextVNode("入库来源，分工是刻意的： ", -1),
@@ -781,7 +798,7 @@ return (_ctx, _cache) => {
                   color: "primary",
                   class: "mr-1"
                 }, {
-                  default: _withCtx(() => [...(_cache[48] || (_cache[48] = [
+                  default: _withCtx(() => [...(_cache[49] || (_cache[49] = [
                     _createTextVNode("mdi-folder-swap-outline", -1)
                   ]))]),
                   _: 1
@@ -800,12 +817,12 @@ return (_ctx, _cache) => {
                     start: "",
                     size: "16"
                   }, {
-                    default: _withCtx(() => [...(_cache[49] || (_cache[49] = [
+                    default: _withCtx(() => [...(_cache[50] || (_cache[50] = [
                       _createTextVNode("mdi-plus", -1)
                     ]))]),
                     _: 1
                   }),
-                  _cache[50] || (_cache[50] = _createTextVNode(" 添加目录映射 ", -1))
+                  _cache[51] || (_cache[51] = _createTextVNode(" 添加目录映射 ", -1))
                 ]),
                 _: 1
               })
@@ -814,7 +831,7 @@ return (_ctx, _cache) => {
               title: "每个映射是一对路径：本地源目录 → CD2 挂载的 115 目录",
               class: "mb-3"
             }, {
-              default: _withCtx(() => [...(_cache[51] || (_cache[51] = [
+              default: _withCtx(() => [...(_cache[52] || (_cache[52] = [
                 _createTextVNode(" 插件只同步这些映射内的文件，不会扫描其它位置。 ", -1),
                 _createElementVNode("div", { class: "mt-2" }, [
                   _createElementVNode("b", null, "任务备注名称"),
@@ -868,7 +885,7 @@ return (_ctx, _cache) => {
                 default: _withCtx(() => [
                   _createVNode(_component_v_col, { cols: "12" }, {
                     default: _withCtx(() => [
-                      _cache[52] || (_cache[52] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "刮削文件扩展名（逗号分隔，对所有开启「复制刮削伴生文件到 strm 目录」的映射全局生效）", -1)),
+                      _cache[53] || (_cache[53] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "刮削文件扩展名（逗号分隔，对所有开启「复制刮削伴生文件到 strm 目录」的映射全局生效）", -1)),
                       _createVNode(_component_v_text_field, {
                         modelValue: config.value.sidecar_copy_extensions,
                         "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((config.value.sidecar_copy_extensions) = $event)),
@@ -903,7 +920,7 @@ return (_ctx, _cache) => {
                         }, {
                           default: _withCtx(() => [
                             _createVNode(_component_v_icon, { size: "18" }, {
-                              default: _withCtx(() => [...(_cache[53] || (_cache[53] = [
+                              default: _withCtx(() => [...(_cache[54] || (_cache[54] = [
                                 _createTextVNode("mdi-trash-can-outline", -1)
                               ]))]),
                               _: 1
@@ -919,7 +936,7 @@ return (_ctx, _cache) => {
                             sm: "4"
                           }, {
                             default: _withCtx(() => [
-                              _cache[54] || (_cache[54] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "任务备注名称", -1)),
+                              _cache[55] || (_cache[55] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "任务备注名称", -1)),
                               _createVNode(_component_v_text_field, {
                                 modelValue: pair.name,
                                 "onUpdate:modelValue": $event => ((pair.name) = $event),
@@ -935,7 +952,7 @@ return (_ctx, _cache) => {
                             sm: "4"
                           }, {
                             default: _withCtx(() => [
-                              _cache[55] || (_cache[55] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "本地源目录", -1)),
+                              _cache[56] || (_cache[56] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "本地源目录", -1)),
                               _createVNode(_component_v_text_field, {
                                 modelValue: pair.src,
                                 "onUpdate:modelValue": $event => ((pair.src) = $event),
@@ -951,7 +968,7 @@ return (_ctx, _cache) => {
                             sm: "4"
                           }, {
                             default: _withCtx(() => [
-                              _cache[56] || (_cache[56] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "CD2 挂载 115 目录", -1)),
+                              _cache[57] || (_cache[57] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "CD2 挂载 115 目录", -1)),
                               _createVNode(_component_v_text_field, {
                                 modelValue: pair.dest,
                                 "onUpdate:modelValue": $event => ((pair.dest) = $event),
@@ -967,7 +984,7 @@ return (_ctx, _cache) => {
                             sm: "6"
                           }, {
                             default: _withCtx(() => [
-                              _cache[57] || (_cache[57] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "strm 目录（可选，用于上传结果交叉验证 / 刮削文件复制目标）", -1)),
+                              _cache[58] || (_cache[58] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "strm 目录（可选，用于上传结果交叉验证 / 刮削文件复制目标）", -1)),
                               _createVNode(_component_v_text_field, {
                                 modelValue: pair.strm_dir,
                                 "onUpdate:modelValue": $event => ((pair.strm_dir) = $event),
@@ -983,7 +1000,7 @@ return (_ctx, _cache) => {
                             sm: "6"
                           }, {
                             default: _withCtx(() => [
-                              _cache[58] || (_cache[58] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "网盘目录（可选，仅「先尝试生成 strm」需要）", -1)),
+                              _cache[59] || (_cache[59] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "网盘目录（可选，仅「先尝试生成 strm」需要）", -1)),
                               _createVNode(_component_v_text_field, {
                                 modelValue: pair.pan_dir,
                                 "onUpdate:modelValue": $event => ((pair.pan_dir) = $event),
@@ -1026,12 +1043,12 @@ return (_ctx, _cache) => {
                                         color: "warning",
                                         class: "mr-1"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[59] || (_cache[59] = [
+                                        default: _withCtx(() => [...(_cache[60] || (_cache[60] = [
                                           _createTextVNode("mdi-alert-outline", -1)
                                         ]))]),
                                         _: 1
                                       }),
-                                      _cache[60] || (_cache[60] = _createElementVNode("span", null, "未填写本地源目录，清理配置无效，不会删除任何文件。", -1))
+                                      _cache[61] || (_cache[61] = _createElementVNode("span", null, "未填写本地源目录，清理配置无效，不会删除任何文件。", -1))
                                     ]))
                                   : (!(pair.strm_dir || '').trim())
                                     ? (_openBlock(), _createElementBlock("div", _hoisted_22, [
@@ -1040,12 +1057,12 @@ return (_ctx, _cache) => {
                                           color: "warning",
                                           class: "mr-1"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[61] || (_cache[61] = [
+                                          default: _withCtx(() => [...(_cache[62] || (_cache[62] = [
                                             _createTextVNode("mdi-alert-outline", -1)
                                           ]))]),
                                           _: 1
                                         }),
-                                        _cache[62] || (_cache[62] = _createElementVNode("span", null, "未配置 strm 目录，清理不会生效。", -1))
+                                        _cache[63] || (_cache[63] = _createElementVNode("span", null, "未配置 strm 目录，清理不会生效。", -1))
                                       ]))
                                     : (_openBlock(), _createElementBlock("div", _hoisted_23, " 确认该目录下所有视频的 .strm 已生成后，删除视频、字幕、nfo、图片等全部源文件；跳过原因记录在插件日志。 "))
                             ]),
@@ -1070,12 +1087,12 @@ return (_ctx, _cache) => {
                                         color: "warning",
                                         class: "mr-1"
                                       }, {
-                                        default: _withCtx(() => [...(_cache[63] || (_cache[63] = [
+                                        default: _withCtx(() => [...(_cache[64] || (_cache[64] = [
                                           _createTextVNode("mdi-alert-outline", -1)
                                         ]))]),
                                         _: 1
                                       }),
-                                      _cache[64] || (_cache[64] = _createElementVNode("span", null, "已开启，但未填写本地源目录，不会复制任何文件。", -1))
+                                      _cache[65] || (_cache[65] = _createElementVNode("span", null, "已开启，但未填写本地源目录，不会复制任何文件。", -1))
                                     ]))
                                   : (!(pair.strm_dir || '').trim())
                                     ? (_openBlock(), _createElementBlock("div", _hoisted_26, [
@@ -1084,12 +1101,12 @@ return (_ctx, _cache) => {
                                           color: "warning",
                                           class: "mr-1"
                                         }, {
-                                          default: _withCtx(() => [...(_cache[65] || (_cache[65] = [
+                                          default: _withCtx(() => [...(_cache[66] || (_cache[66] = [
                                             _createTextVNode("mdi-alert-outline", -1)
                                           ]))]),
                                           _: 1
                                         }),
-                                        _cache[66] || (_cache[66] = _createElementVNode("span", null, "已开启，但未配置 strm 目录，复制不会生效。", -1))
+                                        _cache[67] || (_cache[67] = _createElementVNode("span", null, "已开启，但未配置 strm 目录，复制不会生效。", -1))
                                       ]))
                                     : (!config.value.source_scan_enabled)
                                       ? (_openBlock(), _createElementBlock("div", _hoisted_27, [
@@ -1098,12 +1115,12 @@ return (_ctx, _cache) => {
                                             color: "warning",
                                             class: "mr-1"
                                           }, {
-                                            default: _withCtx(() => [...(_cache[67] || (_cache[67] = [
+                                            default: _withCtx(() => [...(_cache[68] || (_cache[68] = [
                                               _createTextVNode("mdi-alert-outline", -1)
                                             ]))]),
                                             _: 1
                                           }),
-                                          _cache[68] || (_cache[68] = _createElementVNode("span", null, "已开启，但「源端扫描入库」已关闭：复制跟随源端扫描执行，因此当前不会运行。", -1))
+                                          _cache[69] || (_cache[69] = _createElementVNode("span", null, "已开启，但「源端扫描入库」已关闭：复制跟随源端扫描执行，因此当前不会运行。", -1))
                                         ]))
                                       : (sidecarPathOverlapReason(pair))
                                         ? (_openBlock(), _createElementBlock("div", _hoisted_28, [
@@ -1112,7 +1129,7 @@ return (_ctx, _cache) => {
                                               color: "warning",
                                               class: "mr-1"
                                             }, {
-                                              default: _withCtx(() => [...(_cache[69] || (_cache[69] = [
+                                              default: _withCtx(() => [...(_cache[70] || (_cache[70] = [
                                                 _createTextVNode("mdi-alert-outline", -1)
                                               ]))]),
                                               _: 1
@@ -1120,7 +1137,7 @@ return (_ctx, _cache) => {
                                             _createElementVNode("span", null, _toDisplayString(sidecarPathOverlapReason(pair)) + "，复制会被跳过。", 1)
                                           ]))
                                         : (_openBlock(), _createElementBlock("div", _hoisted_29, [
-                                            _cache[70] || (_cache[70] = _createTextVNode(" 已启用：跟随源端扫描，把上方全局扩展名对应的文件按相对路径复制到 strm 目录，首次从当天 0 点开始，只增改不删除；失败会在下一轮重试，结果查看插件日志。 ", -1)),
+                                            _cache[71] || (_cache[71] = _createTextVNode(" 已启用：跟随源端扫描，把上方全局扩展名对应的文件按相对路径复制到 strm 目录，首次从当天 0 点开始，只增改不删除；失败会在下一轮重试，结果查看插件日志。 ", -1)),
                                             (pair.cleanup_source)
                                               ? (_openBlock(), _createElementBlock("div", _hoisted_30, " 提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮伴生文件复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。 "))
                                               : _createCommentVNode("", true)
@@ -1141,19 +1158,19 @@ return (_ctx, _cache) => {
                 color: "primary",
                 class: "mr-1"
               }, {
-                default: _withCtx(() => [...(_cache[71] || (_cache[71] = [
+                default: _withCtx(() => [...(_cache[72] || (_cache[72] = [
                   _createTextVNode("mdi-timer-sand", -1)
                 ]))]),
                 _: 1
               }),
-              _cache[72] || (_cache[72] = _createTextVNode(" 入库冷却缓冲与调度 ", -1))
+              _cache[73] || (_cache[73] = _createTextVNode(" 入库冷却缓冲与调度 ", -1))
             ]),
             _createElementVNode("div", _hoisted_33, [
               _createVNode(_component_v_row, { density: "comfortable" }, {
                 default: _withCtx(() => [
                   _createVNode(_component_v_col, { cols: "12" }, {
                     default: _withCtx(() => [
-                      _cache[73] || (_cache[73] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "入库冷却延迟时长 (小时)", -1)),
+                      _cache[74] || (_cache[74] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "入库冷却延迟时长 (小时)", -1)),
                       _createVNode(_component_v_text_field, {
                         modelValue: config.value.delay_hours,
                         "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => ((config.value.delay_hours) = $event)),
@@ -1172,7 +1189,7 @@ return (_ctx, _cache) => {
                   }),
                   _withDirectives(_createVNode(_component_v_col, { cols: "12" }, {
                     default: _withCtx(() => [
-                      _cache[74] || (_cache[74] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "定时检查 Cron 规则", -1)),
+                      _cache[75] || (_cache[75] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "定时检查 Cron 规则", -1)),
                       _createVNode(_component_v_text_field, {
                         modelValue: config.value.cron,
                         "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => ((config.value.cron) = $event)),
@@ -1197,16 +1214,16 @@ return (_ctx, _cache) => {
                 color: "primary",
                 class: "mr-1"
               }, {
-                default: _withCtx(() => [...(_cache[75] || (_cache[75] = [
+                default: _withCtx(() => [...(_cache[76] || (_cache[76] = [
                   _createTextVNode("mdi-refresh-auto", -1)
                 ]))]),
                 _: 1
               }),
-              _cache[76] || (_cache[76] = _createTextVNode(" 上传失败自动重试 ", -1))
+              _cache[77] || (_cache[77] = _createTextVNode(" 上传失败自动重试 ", -1))
             ]),
             _createElementVNode("div", _hoisted_35, [
               _createElementVNode("div", _hoisted_36, [
-                _cache[77] || (_cache[77] = _createElementVNode("div", null, [
+                _cache[78] || (_cache[78] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "上传失败自动重试"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "传不上去的文件最多自动重试 N 次，仍失败就停下来单独告警，等你人工处理")
                 ], -1)),
@@ -1231,7 +1248,7 @@ return (_ctx, _cache) => {
                         sm: "6"
                       }, {
                         default: _withCtx(() => [
-                          _cache[78] || (_cache[78] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "自动重试次数上限", -1)),
+                          _cache[79] || (_cache[79] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "自动重试次数上限", -1)),
                           _createVNode(_component_v_text_field, {
                             modelValue: config.value.auto_retry_limit,
                             "onUpdate:modelValue": _cache[12] || (_cache[12] = $event => ((config.value.auto_retry_limit) = $event)),
@@ -1253,7 +1270,7 @@ return (_ctx, _cache) => {
                   }))
                 : _createCommentVNode("", true),
               (!config.value.auto_retry_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_37, [...(_cache[79] || (_cache[79] = [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_37, [...(_cache[80] || (_cache[80] = [
                     _createTextVNode(" 当前", -1),
                     _createElementVNode("b", null, "未开启", -1),
                     _createTextVNode("：失败的文件会一直自动重试，不会停下来单独告警。开启后可按次数设上限。 ", -1)
@@ -1266,12 +1283,12 @@ return (_ctx, _cache) => {
                 color: "primary",
                 class: "mr-1"
               }, {
-                default: _withCtx(() => [...(_cache[80] || (_cache[80] = [
+                default: _withCtx(() => [...(_cache[81] || (_cache[81] = [
                   _createTextVNode("mdi-shield-check-outline", -1)
                 ]))]),
                 _: 1
               }),
-              _cache[81] || (_cache[81] = _createTextVNode(" CD2 核心过滤与防假死参数 ", -1))
+              _cache[82] || (_cache[82] = _createTextVNode(" CD2 核心过滤与防假死参数 ", -1))
             ], 512), [
               [_vShow, showAdvanced.value]
             ]),
@@ -1283,7 +1300,7 @@ return (_ctx, _cache) => {
                     sm: "6"
                   }, {
                     default: _withCtx(() => [
-                      _cache[82] || (_cache[82] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "rsync I/O 超时 (秒)", -1)),
+                      _cache[83] || (_cache[83] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "rsync I/O 超时 (秒)", -1)),
                       _createVNode(_component_v_text_field, {
                         modelValue: config.value.rsync_timeout,
                         "onUpdate:modelValue": _cache[13] || (_cache[13] = $event => ((config.value.rsync_timeout) = $event)),
@@ -1302,7 +1319,7 @@ return (_ctx, _cache) => {
                     sm: "6"
                   }, {
                     default: _withCtx(() => [
-                      _cache[83] || (_cache[83] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单次任务最大超时 (秒)", -1)),
+                      _cache[84] || (_cache[84] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单次任务最大超时 (秒)", -1)),
                       _createVNode(_component_v_text_field, {
                         modelValue: config.value.task_timeout,
                         "onUpdate:modelValue": _cache[14] || (_cache[14] = $event => ((config.value.task_timeout) = $event)),
@@ -1318,7 +1335,7 @@ return (_ctx, _cache) => {
                   }),
                   _createVNode(_component_v_col, { cols: "12" }, {
                     default: _withCtx(() => [
-                      _cache[84] || (_cache[84] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "排除文件与目录规则 (每行一条，严格继承 sync_115.sh)", -1)),
+                      _cache[85] || (_cache[85] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "排除文件与目录规则 (每行一条，严格继承 sync_115.sh)", -1)),
                       _createVNode(_component_v_textarea, {
                         modelValue: config.value.exclude_patterns,
                         "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((config.value.exclude_patterns) = $event)),
@@ -1333,7 +1350,7 @@ return (_ctx, _cache) => {
                   }),
                   _createVNode(_component_v_col, { cols: "12" }, {
                     default: _withCtx(() => [
-                      _cache[85] || (_cache[85] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "同步的扩展名（逗号分隔，未开启「同步所有文件类型」时生效）", -1)),
+                      _cache[86] || (_cache[86] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "同步的扩展名（逗号分隔，未开启「同步所有文件类型」时生效）", -1)),
                       _createVNode(_component_v_textarea, {
                         modelValue: config.value.media_extensions,
                         "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => ((config.value.media_extensions) = $event)),
@@ -1358,12 +1375,12 @@ return (_ctx, _cache) => {
                 color: "primary",
                 class: "mr-1"
               }, {
-                default: _withCtx(() => [...(_cache[86] || (_cache[86] = [
+                default: _withCtx(() => [...(_cache[87] || (_cache[87] = [
                   _createTextVNode("mdi-speedometer-slow", -1)
                 ]))]),
                 _: 1
               }),
-              _cache[87] || (_cache[87] = _createTextVNode(" 上传限流与风控退避 ", -1))
+              _cache[88] || (_cache[88] = _createTextVNode(" 上传限流与风控退避 ", -1))
             ], 512), [
               [_vShow, showAdvanced.value]
             ]),
@@ -1371,7 +1388,7 @@ return (_ctx, _cache) => {
               title: "为什么需要限流？",
               class: "mb-2"
             }, {
-              default: _withCtx(() => [...(_cache[88] || (_cache[88] = [
+              default: _withCtx(() => [...(_cache[89] || (_cache[89] = [
                 _createTextVNode(" 115 网盘会统计", -1),
                 _createElementVNode("b", null, "单位时间内上传的文件个数", -1),
                 _createTextVNode("。大量小文件（尤其是字幕、样张） 在短时间内集中上传最容易被判定为异常流量而触发风控，导致上传被拒绝甚至临时封禁。 ", -1),
@@ -1388,7 +1405,7 @@ return (_ctx, _cache) => {
             ]),
             _withDirectives(_createElementVNode("div", _hoisted_41, [
               _createElementVNode("div", _hoisted_42, [
-                _cache[89] || (_cache[89] = _createElementVNode("div", null, [
+                _cache[90] || (_cache[90] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用上传限流"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "按时间窗口限制上传文件数，防止小文件高频上传触发 115 风控")
                 ], -1)),
@@ -1415,7 +1432,7 @@ return (_ctx, _cache) => {
                             start: "",
                             size: "14"
                           }, {
-                            default: _withCtx(() => [...(_cache[90] || (_cache[90] = [
+                            default: _withCtx(() => [...(_cache[91] || (_cache[91] = [
                               _createTextVNode("mdi-speedometer", -1)
                             ]))]),
                             _: 1
@@ -1443,7 +1460,7 @@ return (_ctx, _cache) => {
                       sm: "6"
                     }, {
                       default: _withCtx(() => [
-                        _cache[91] || (_cache[91] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单批文件数上限", -1)),
+                        _cache[92] || (_cache[92] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单批文件数上限", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.upload_batch_size,
                           "onUpdate:modelValue": _cache[18] || (_cache[18] = $event => ((config.value.upload_batch_size) = $event)),
@@ -1463,7 +1480,7 @@ return (_ctx, _cache) => {
                       sm: "6"
                     }, {
                       default: _withCtx(() => [
-                        _cache[92] || (_cache[92] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单窗口上传文件数上限", -1)),
+                        _cache[93] || (_cache[93] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "单窗口上传文件数上限", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.upload_max_per_window,
                           "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((config.value.upload_max_per_window) = $event)),
@@ -1483,7 +1500,7 @@ return (_ctx, _cache) => {
                       sm: "6"
                     }, {
                       default: _withCtx(() => [
-                        _cache[93] || (_cache[93] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "限流窗口时长 (秒)", -1)),
+                        _cache[94] || (_cache[94] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "限流窗口时长 (秒)", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.upload_window_secs,
                           "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((config.value.upload_window_secs) = $event)),
@@ -1503,7 +1520,7 @@ return (_ctx, _cache) => {
                       sm: "6"
                     }, {
                       default: _withCtx(() => [
-                        _cache[94] || (_cache[94] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "命中风控后退避时长 (秒)", -1)),
+                        _cache[95] || (_cache[95] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "命中风控后退避时长 (秒)", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.backoff_secs,
                           "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((config.value.backoff_secs) = $event)),
@@ -1520,7 +1537,7 @@ return (_ctx, _cache) => {
                     }),
                     _createVNode(_component_v_col, { cols: "12" }, {
                       default: _withCtx(() => [
-                        _cache[95] || (_cache[95] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "风控特征关键词 (每行一条，命中即退避)", -1)),
+                        _cache[96] || (_cache[96] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "风控特征关键词 (每行一条，命中即退避)", -1)),
                         _createVNode(_component_v_textarea, {
                           modelValue: config.value.rate_limit_keywords,
                           "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((config.value.rate_limit_keywords) = $event)),
@@ -1539,7 +1556,7 @@ return (_ctx, _cache) => {
                       sm: "6"
                     }, {
                       default: _withCtx(() => [
-                        _cache[96] || (_cache[96] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "全量校验冷却 (天)", -1)),
+                        _cache[97] || (_cache[97] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "全量校验冷却 (天)", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.force_cooldown_days,
                           "onUpdate:modelValue": _cache[23] || (_cache[23] = $event => ((config.value.force_cooldown_days) = $event)),
@@ -1566,19 +1583,19 @@ return (_ctx, _cache) => {
                 color: "warning",
                 class: "mr-1"
               }, {
-                default: _withCtx(() => [...(_cache[97] || (_cache[97] = [
+                default: _withCtx(() => [...(_cache[98] || (_cache[98] = [
                   _createTextVNode("mdi-television-classic", -1)
                 ]))]),
                 _: 1
               }),
-              _cache[99] || (_cache[99] = _createTextVNode(" strm 交叉验证 ", -1)),
+              _cache[100] || (_cache[100] = _createTextVNode(" strm 交叉验证 ", -1)),
               _createVNode(_component_v_chip, {
                 size: "x-small",
                 variant: "tonal",
                 color: "success",
                 class: "ml-2 font-weight-bold"
               }, {
-                default: _withCtx(() => [...(_cache[98] || (_cache[98] = [
+                default: _withCtx(() => [...(_cache[99] || (_cache[99] = [
                   _createTextVNode(" 不依赖任何插件 ", -1)
                 ]))]),
                 _: 1
@@ -1588,7 +1605,7 @@ return (_ctx, _cache) => {
               title: "它解决的是「假成功」—— 为什么对账看不出来",
               class: "mb-3"
             }, {
-              default: _withCtx(() => [...(_cache[100] || (_cache[100] = [
+              default: _withCtx(() => [...(_cache[101] || (_cache[101] = [
                 _createTextVNode(" CD2 改名失败时，挂载视图会显示目标文件 「存在且大小正常」，而 115 云端其实只有一份改名失败的半成品。此时双向对账 与 rsync 的 --size-only 都会被蒙蔽，插件从自身视角", -1),
                 _createElementVNode("b", null, "结构上看不见", -1),
                 _createTextVNode("这种失败。 ", -1),
@@ -1614,80 +1631,85 @@ return (_ctx, _cache) => {
               ]))]),
               _: 1
             }),
-            _withDirectives(_createElementVNode("div", _hoisted_49, [
-              _createElementVNode("div", _hoisted_50, [
-                _createVNode(_component_v_chip, {
-                  size: "x-small",
-                  color: "success",
-                  variant: "tonal",
-                  class: "font-weight-bold flex-shrink-0"
+            (config.value.strm_generator !== 'external')
+              ? _withDirectives((_openBlock(), _createElementBlock("div", _hoisted_49, [
+                  _createElementVNode("div", _hoisted_50, [
+                    _createVNode(_component_v_chip, {
+                      size: "x-small",
+                      color: "success",
+                      variant: "tonal",
+                      class: "font-weight-bold flex-shrink-0"
+                    }, {
+                      default: _withCtx(() => [...(_cache[102] || (_cache[102] = [
+                        _createTextVNode(" 本插件独立完成 ", -1)
+                      ]))]),
+                      _: 1
+                    }),
+                    _cache[103] || (_cache[103] = _createElementVNode("span", null, [
+                      _createTextVNode(" 观察期、主动扫描（全量 / 关键字）、疑似清单、忽略规则、清理无效项、 "),
+                      _createElementVNode("b", null, "删旧重传"),
+                      _createTextVNode("、状态通知 ")
+                    ], -1))
+                  ]),
+                  _createElementVNode("div", _hoisted_51, [
+                    _createVNode(_component_v_chip, {
+                      size: "x-small",
+                      color: "info",
+                      variant: "tonal",
+                      class: "font-weight-bold flex-shrink-0"
+                    }, {
+                      default: _withCtx(() => [...(_cache[104] || (_cache[104] = [
+                        _createTextVNode(" 需要 P115StrmHelper ", -1)
+                      ]))]),
+                      _: 1
+                    }),
+                    _cache[105] || (_cache[105] = _createElementVNode("span", null, [
+                      _createTextVNode(" 仅「"),
+                      _createElementVNode("b", null, "先尝试生成 strm"),
+                      _createTextVNode("」一项。它请助手按文件所在的网盘目录重新生成 一次指针文件：生成成功 ⇒ 是情况 ①，"),
+                      _createElementVNode("b", null, "无需删旧重传"),
+                      _createTextVNode("； 生成后仍无 ⇒ 是情况 ②，此时再删旧重传。 ")
+                    ], -1))
+                  ])
+                ], 512)), [
+                  [_vShow, showAdvanced.value]
+                ])
+              : _createCommentVNode("", true),
+            (config.value.strm_generator !== 'external')
+              ? _withDirectives((_openBlock(), _createBlock(CollapsibleNote, {
+                  key: 3,
+                  title: "「先尝试生成 strm」的启用前提（两处都要配）",
+                  class: "mb-3"
                 }, {
-                  default: _withCtx(() => [...(_cache[101] || (_cache[101] = [
-                    _createTextVNode(" 本插件独立完成 ", -1)
+                  default: _withCtx(() => [...(_cache[106] || (_cache[106] = [
+                    _createElementVNode("b", null, "①", -1),
+                    _createTextVNode(" 上方目录映射里为该映射填写「", -1),
+                    _createElementVNode("b", null, "网盘目录", -1),
+                    _createTextVNode("」 （115 网盘里的真实路径，与本地 strm 目录是两棵独立的树，无法自动推导）； ", -1),
+                    _createElementVNode("br", null, null, -1),
+                    _createElementVNode("b", null, "②", -1),
+                    _createTextVNode(" 该网盘路径必须已在 P115StrmHelper 的", -1),
+                    _createElementVNode("b", null, "「全量同步路径」", -1),
+                    _createTextVNode("里配置过 —— 助手的 ", -1),
+                    _createElementVNode("code", null, "/p115_strm", -1),
+                    _createTextVNode(" 只接受它自己这个列表里的路径，其它字段 （如「监控生活路径」）里配的目录传过去会被拒绝。 ", -1),
+                    _createElementVNode("br", null, null, -1),
+                    _createTextVNode(" 注意这一步会", -1),
+                    _createElementVNode("b", null, "访问 115 网盘", -1),
+                    _createTextVNode("（助手按目录遍历云端），因此看板上是手动触发、 逐目录去重，且单次涉及目录数有上限（超过则整批拒绝，不会自动放大访问量）。 ", -1),
+                    _createElementVNode("b", null, "不配也不影响上面「本插件独立完成」的任何一项", -1),
+                    _createTextVNode("。 ", -1)
                   ]))]),
                   _: 1
-                }),
-                _cache[102] || (_cache[102] = _createElementVNode("span", null, [
-                  _createTextVNode(" 观察期、主动扫描（全量 / 关键字）、疑似清单、忽略规则、清理无效项、 "),
-                  _createElementVNode("b", null, "删旧重传"),
-                  _createTextVNode("、状态通知 ")
-                ], -1))
-              ]),
-              _createElementVNode("div", _hoisted_51, [
-                _createVNode(_component_v_chip, {
-                  size: "x-small",
-                  color: "info",
-                  variant: "tonal",
-                  class: "font-weight-bold flex-shrink-0"
-                }, {
-                  default: _withCtx(() => [...(_cache[103] || (_cache[103] = [
-                    _createTextVNode(" 需要 P115StrmHelper ", -1)
-                  ]))]),
-                  _: 1
-                }),
-                _cache[104] || (_cache[104] = _createElementVNode("span", null, [
-                  _createTextVNode(" 仅「"),
-                  _createElementVNode("b", null, "先尝试生成 strm"),
-                  _createTextVNode("」一项。它请助手按文件所在的网盘目录重新生成 一次指针文件：生成成功 ⇒ 是情况 ①，"),
-                  _createElementVNode("b", null, "无需删旧重传"),
-                  _createTextVNode("； 生成后仍无 ⇒ 是情况 ②，此时再删旧重传。 ")
-                ], -1))
-              ])
-            ], 512), [
-              [_vShow, showAdvanced.value]
-            ]),
-            _withDirectives(_createVNode(CollapsibleNote, {
-              title: "「先尝试生成 strm」的启用前提（两处都要配）",
-              class: "mb-3"
-            }, {
-              default: _withCtx(() => [...(_cache[105] || (_cache[105] = [
-                _createElementVNode("b", null, "①", -1),
-                _createTextVNode(" 上方目录映射里为该映射填写「", -1),
-                _createElementVNode("b", null, "网盘目录", -1),
-                _createTextVNode("」 （115 网盘里的真实路径，与本地 strm 目录是两棵独立的树，无法自动推导）； ", -1),
-                _createElementVNode("br", null, null, -1),
-                _createElementVNode("b", null, "②", -1),
-                _createTextVNode(" 该网盘路径必须已在 P115StrmHelper 的", -1),
-                _createElementVNode("b", null, "「全量同步路径」", -1),
-                _createTextVNode("里配置过 —— 助手的 ", -1),
-                _createElementVNode("code", null, "/p115_strm", -1),
-                _createTextVNode(" 只接受它自己这个列表里的路径，其它字段 （如「监控生活路径」）里配的目录传过去会被拒绝。 ", -1),
-                _createElementVNode("br", null, null, -1),
-                _createTextVNode(" 注意这一步会", -1),
-                _createElementVNode("b", null, "访问 115 网盘", -1),
-                _createTextVNode("（助手按目录遍历云端），因此看板上是手动触发、 逐目录去重，且单次涉及目录数有上限（超过则整批拒绝，不会自动放大访问量）。 ", -1),
-                _createElementVNode("b", null, "不配也不影响上面「本插件独立完成」的任何一项", -1),
-                _createTextVNode("。 ", -1)
-              ]))]),
-              _: 1
-            }, 512), [
-              [_vShow, showAdvanced.value]
-            ]),
+                }, 512)), [
+                  [_vShow, showAdvanced.value]
+                ])
+              : _createCommentVNode("", true),
             _createElementVNode("div", _hoisted_52, [
               _createElementVNode("div", _hoisted_53, [
-                _cache[106] || (_cache[106] = _createElementVNode("div", null, [
+                _cache[107] || (_cache[107] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用 strm 交叉验证"),
-                  _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 关闭后不再观察与扫描，已有的疑似清单保留不动 ")
+                  _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 关闭后不再因等不到 .strm 判疑似，已有的观察条目结清为已同步； 本地仍检查 .strm 是否存在（供「确认后清理源文件」和重传结果确认使用） ")
                 ], -1)),
                 _createVNode(_component_v_switch, {
                   modelValue: config.value.strm_check_enabled,
@@ -1698,8 +1720,31 @@ return (_ctx, _cache) => {
                   density: "compact"
                 }, null, 8, ["modelValue"])
               ]),
-              _createElementVNode("div", _hoisted_54, [
-                _cache[107] || (_cache[107] = _createElementVNode("div", null, [
+              (config.value.strm_check_enabled)
+                ? (_openBlock(), _createElementBlock("div", _hoisted_54, [
+                    _cache[108] || (_cache[108] = _createElementVNode("div", null, [
+                      _createElementVNode("div", { class: "font-weight-bold text-body-2" }, ".strm 生成方式"),
+                      _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 决定「谁来生成 .strm」：选外部工具时由你指定的外部工具负责生成，本插件只检查结果，不检测也不命令 P115StrmHelper ")
+                    ], -1)),
+                    _createVNode(_component_v_select, {
+                      modelValue: config.value.strm_generator,
+                      "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.value.strm_generator) = $event)),
+                      items: [
+                { title: 'P115StrmHelper（支持一键补生成）', value: 'p115' },
+                { title: '外部工具（如 LitePan）', value: 'external' },
+              ],
+                      variant: "outlined",
+                      density: "compact",
+                      class: "mt-2 max-field",
+                      "hide-details": ""
+                    }, null, 8, ["modelValue"]),
+                    (config.value.strm_generator === 'external')
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_55, " 已选外部工具生成：.strm 出现后自动解除观察，不显示「助手未运行」告警，也不显示「先尝试生成 strm」按钮。 "))
+                      : (_openBlock(), _createElementBlock("div", _hoisted_56, " 已选 P115StrmHelper：支持看板「先尝试生成 strm」补生成与助手未运行提醒（需助手已安装并启用）。 "))
+                  ]))
+                : _createCommentVNode("", true),
+              _createElementVNode("div", _hoisted_57, [
+                _cache[109] || (_cache[109] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "观察宽限期（分钟）"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
                     _createTextVNode(" 同步成功后先等多久再判定「缺 strm 就是异常」。设得比实际上传耗时短会误报， "),
@@ -1709,7 +1754,7 @@ return (_ctx, _cache) => {
                 ], -1)),
                 _createVNode(_component_v_text_field, {
                   modelValue: config.value.strm_grace_minutes,
-                  "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.value.strm_grace_minutes) = $event)),
+                  "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.value.strm_grace_minutes) = $event)),
                   modelModifiers: { number: true },
                   type: "number",
                   step: "1",
@@ -1720,8 +1765,8 @@ return (_ctx, _cache) => {
                   "hide-details": ""
                 }, null, 8, ["modelValue"])
               ]),
-              _createElementVNode("div", _hoisted_55, [
-                _cache[108] || (_cache[108] = _createElementVNode("div", null, [
+              _createElementVNode("div", _hoisted_58, [
+                _cache[110] || (_cache[110] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "上传中文件不判疑似（查询 CD2 队列）"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
                     _createTextVNode(" 判定「疑似上传异常」前，先问 CD2 这个文件是否"),
@@ -1734,7 +1779,7 @@ return (_ctx, _cache) => {
                 ], -1)),
                 _createVNode(_component_v_switch, {
                   modelValue: config.value.cd2_query_enabled,
-                  "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.value.cd2_query_enabled) = $event)),
+                  "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.value.cd2_query_enabled) = $event)),
                   color: "primary",
                   inset: "",
                   "hide-details": "",
@@ -1742,8 +1787,8 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               (config.value.cd2_query_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_56, [
-                    _cache[111] || (_cache[111] = _createElementVNode("div", null, [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_59, [
+                    _cache[113] || (_cache[113] = _createElementVNode("div", null, [
                       _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "CD2 API 地址与 Token"),
                       _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
                         _createTextVNode(" 地址填"),
@@ -1765,10 +1810,10 @@ return (_ctx, _cache) => {
                           sm: "6"
                         }, {
                           default: _withCtx(() => [
-                            _cache[109] || (_cache[109] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "CD2 API 地址", -1)),
+                            _cache[111] || (_cache[111] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "CD2 API 地址", -1)),
                             _createVNode(_component_v_text_field, {
                               modelValue: config.value.cd2_api_url,
-                              "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.value.cd2_api_url) = $event)),
+                              "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.value.cd2_api_url) = $event)),
                               placeholder: "http://192.168.1.8:19798",
                               variant: "outlined",
                               density: "compact",
@@ -1782,10 +1827,10 @@ return (_ctx, _cache) => {
                           sm: "6"
                         }, {
                           default: _withCtx(() => [
-                            _cache[110] || (_cache[110] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "API Token", -1)),
+                            _cache[112] || (_cache[112] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "API Token", -1)),
                             _createVNode(_component_v_text_field, {
                               modelValue: config.value.cd2_api_token,
-                              "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.value.cd2_api_token) = $event)),
+                              "onUpdate:modelValue": _cache[29] || (_cache[29] = $event => ((config.value.cd2_api_token) = $event)),
                               placeholder: config.value.cd2_api_token_set ? '已配置（留空表示保持不变）' : '粘贴 CD2 生成的 Token',
                               type: "password",
                               variant: "outlined",
@@ -1800,12 +1845,12 @@ return (_ctx, _cache) => {
                       _: 1
                     }),
                     (config.value.cd2_api_token_set && !config.value.cd2_api_token)
-                      ? (_openBlock(), _createElementBlock("div", _hoisted_57, " 已保存 Token（出于安全不回显）。留空保存＝保持不变；如需清除请填入一个空格再删掉后保存。 "))
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_60, " 已保存 Token（出于安全不回显）。留空保存＝保持不变；如需清除请填入一个空格再删掉后保存。 "))
                       : _createCommentVNode("", true)
                   ]))
                 : _createCommentVNode("", true),
-              _createElementVNode("div", _hoisted_58, [
-                _cache[112] || (_cache[112] = _createElementVNode("div", null, [
+              _createElementVNode("div", _hoisted_61, [
+                _cache[114] || (_cache[114] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "当前状态"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 处于观察期的文件数会在看板顶部提示，疑似异常清单在独立的「strm 疑似异常」标签页内。 ")
                 ], -1)),
@@ -1821,9 +1866,9 @@ return (_ctx, _cache) => {
                 })
               ])
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_59, [
-              _createElementVNode("div", _hoisted_60, [
-                _cache[118] || (_cache[118] = _createElementVNode("div", null, [
+            _withDirectives(_createElementVNode("div", _hoisted_62, [
+              _createElementVNode("div", _hoisted_63, [
+                _cache[120] || (_cache[120] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "未解决疑似异常催办提醒"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 当存在未解决的疑似上传异常时，定期在指定时段重新推送通知提醒（带快捷操作按钮），避免通知被新消息顶掉后遗忘。 填 0 表示仅在首次发现时提醒一次；默认每 2 小时提醒一次。 ")
                 ], -1)),
@@ -1837,10 +1882,10 @@ return (_ctx, _cache) => {
                       sm: "4"
                     }, {
                       default: _withCtx(() => [
-                        _cache[113] || (_cache[113] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "提醒间隔（小时）", -1)),
+                        _cache[115] || (_cache[115] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "提醒间隔（小时）", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.strm_suspect_remind_hours,
-                          "onUpdate:modelValue": _cache[29] || (_cache[29] = $event => ((config.value.strm_suspect_remind_hours) = $event)),
+                          "onUpdate:modelValue": _cache[30] || (_cache[30] = $event => ((config.value.strm_suspect_remind_hours) = $event)),
                           modelModifiers: { number: true },
                           type: "number",
                           step: "1",
@@ -1857,10 +1902,10 @@ return (_ctx, _cache) => {
                       sm: "4"
                     }, {
                       default: _withCtx(() => [
-                        _cache[114] || (_cache[114] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "起始时段（点）", -1)),
+                        _cache[116] || (_cache[116] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "起始时段（点）", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.strm_suspect_remind_start_hour,
-                          "onUpdate:modelValue": _cache[30] || (_cache[30] = $event => ((config.value.strm_suspect_remind_start_hour) = $event)),
+                          "onUpdate:modelValue": _cache[31] || (_cache[31] = $event => ((config.value.strm_suspect_remind_start_hour) = $event)),
                           modelModifiers: { number: true },
                           type: "number",
                           step: "1",
@@ -1878,10 +1923,10 @@ return (_ctx, _cache) => {
                       sm: "4"
                     }, {
                       default: _withCtx(() => [
-                        _cache[115] || (_cache[115] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "结束时段（点）", -1)),
+                        _cache[117] || (_cache[117] = _createElementVNode("div", { class: "stacked-label text-caption text-medium-emphasis" }, "结束时段（点）", -1)),
                         _createVNode(_component_v_text_field, {
                           modelValue: config.value.strm_suspect_remind_end_hour,
-                          "onUpdate:modelValue": _cache[31] || (_cache[31] = $event => ((config.value.strm_suspect_remind_end_hour) = $event)),
+                          "onUpdate:modelValue": _cache[32] || (_cache[32] = $event => ((config.value.strm_suspect_remind_end_hour) = $event)),
                           modelModifiers: { number: true },
                           type: "number",
                           step: "1",
@@ -1897,13 +1942,13 @@ return (_ctx, _cache) => {
                   ]),
                   _: 1
                 }),
-                _createElementVNode("div", _hoisted_61, [
+                _createElementVNode("div", _hoisted_64, [
                   (config.value.strm_suspect_remind_hours > 0)
                     ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
-                        _cache[116] || (_cache[116] = _createTextVNode(" 当前设置：每天 ", -1)),
-                        _createElementVNode("code", _hoisted_62, _toDisplayString(config.value.strm_suspect_remind_start_hour) + ":00", 1),
-                        _cache[117] || (_cache[117] = _createTextVNode(" 至 ", -1)),
-                        _createElementVNode("code", _hoisted_63, _toDisplayString(config.value.strm_suspect_remind_end_hour) + ":00", 1),
+                        _cache[118] || (_cache[118] = _createTextVNode(" 当前设置：每天 ", -1)),
+                        _createElementVNode("code", _hoisted_65, _toDisplayString(config.value.strm_suspect_remind_start_hour) + ":00", 1),
+                        _cache[119] || (_cache[119] = _createTextVNode(" 至 ", -1)),
+                        _createElementVNode("code", _hoisted_66, _toDisplayString(config.value.strm_suspect_remind_end_hour) + ":00", 1),
                         _createTextVNode("， 每 " + _toDisplayString(config.value.strm_suspect_remind_hours) + " 小时催办一次（其余时间免打扰） ", 1)
                       ], 64))
                     : (_openBlock(), _createElementBlock(_Fragment, { key: 1 }, [
@@ -1930,12 +1975,12 @@ return (_ctx, _cache) => {
                   start: "",
                   size: "16"
                 }, {
-                  default: _withCtx(() => [...(_cache[119] || (_cache[119] = [
+                  default: _withCtx(() => [...(_cache[121] || (_cache[121] = [
                     _createTextVNode("mdi-view-dashboard-outline", -1)
                   ]))]),
                   _: 1
                 }),
-                _cache[120] || (_cache[120] = _createTextVNode(" 查看监控看板 ", -1))
+                _cache[122] || (_cache[122] = _createTextVNode(" 查看监控看板 ", -1))
               ]),
               _: 1
             }),
@@ -1953,12 +1998,12 @@ return (_ctx, _cache) => {
                   start: "",
                   size: "16"
                 }, {
-                  default: _withCtx(() => [...(_cache[121] || (_cache[121] = [
+                  default: _withCtx(() => [...(_cache[123] || (_cache[123] = [
                     _createTextVNode("mdi-content-save", -1)
                   ]))]),
                   _: 1
                 }),
-                _cache[122] || (_cache[122] = _createTextVNode(" 保存配置 ", -1))
+                _cache[124] || (_cache[124] = _createTextVNode(" 保存配置 ", -1))
               ]),
               _: 1
             }, 8, ["loading"])
@@ -1973,6 +2018,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9fa081d0"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-1564532b"]]);
 
 export { Config as default };

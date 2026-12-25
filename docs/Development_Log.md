@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-25（Rsync115Sync .strm 生成方式选择与交叉验证解耦 · alpha）
 - 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
 - 2026-12-25（Rsync115Sync 保存提示悬浮与移动端列表换行 · alpha）
 - 2026-12-24（Rsync115Sync 共用 strm 目录复制修复 v1.1.1）
@@ -33,6 +34,8 @@
 
 ---
 
+- 2026-12-25（Rsync115Sync .strm 生成方式选择与交叉验证解耦 · alpha）
+- 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
 ## 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
 
 **涉及插件：** Rsync115Sync

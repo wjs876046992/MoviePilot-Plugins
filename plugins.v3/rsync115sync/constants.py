@@ -148,6 +148,11 @@ AUTO_RETRY_LIMIT_DEFAULT = 3
 # Minimum interval between strm cross-validation sweeps.
 STRM_CHECK_INTERVAL = 1800
 
+# strm 生成方式：p115 = P115StrmHelper（支持一键补生成与助手健康提醒），
+# external = 外部工具（如 LitePan）生成，仅按本地 .strm 是否出现判定，不检测助手。
+STRM_GENERATOR_DEFAULT = "p115"
+STRM_GENERATOR_VALUES = ("p115", "external")
+
 CLEANUP_SWEEP_INTERVAL = 1800
 CLEANUP_QUIET_SECS = 3600
 
