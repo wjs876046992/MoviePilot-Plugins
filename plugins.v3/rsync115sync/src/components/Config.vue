@@ -260,8 +260,14 @@
           </v-row>
         </div>
 
-        <div v-if="config.sync_pairs.length" class="d-flex flex-column ga-3 mb-4">
-          <div v-for="(pair, idx) in config.sync_pairs" :key="idx" class="pair-card radius-lg pa-4">
+        <div v-if="config.sync_pairs.length" class="mb-4">
+          <!-- Tab + 左右滑动切换：一次只显示一个映射卡片，映射多时不再长滚动 -->
+          <v-tabs v-model="activePairIndex" color="primary" density="compact" grow show-arrows class="mb-2">
+            <v-tab v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">映射任务 #{{ idx + 1 }}</v-tab>
+          </v-tabs>
+          <v-window v-model="activePairIndex">
+            <v-window-item v-for="(pair, idx) in config.sync_pairs" :key="idx">
+              <div class="pair-card radius-lg pa-4">
             <div class="d-flex align-center justify-space-between mb-3">
               <span class="font-weight-bold text-body-2 text-primary">映射任务 #{{ idx + 1 }}</span>
               <v-btn icon size="x-small" variant="text" color="error" @click="removePair(idx)">
@@ -346,7 +352,9 @@
                 </div>
               </v-col>
             </v-row>
-          </div>
+              </div>
+            </v-window-item>
+          </v-window>
         </div>
         <div v-else class="empty-hint-box text-center py-6 radius-lg mb-4 text-caption text-disabled">
           暂未配置任何目录映射，点击上方按钮添加你的本地媒体目录与 CD2 挂载路径
@@ -952,6 +960,8 @@ const config = ref({
   cd2_api_token: '',
   cd2_api_token_set: false,
 })
+// 当前显示的映射（Tab / 左右滑动切换），仅内存态：刷新后回到第 1 个
+const activePairIndex = ref(0)
 
 // ---- 限流参数的实时可读化：把秒数/个数换算成用户能判断的速率与提示 ----
 
@@ -1028,6 +1038,8 @@ function addPair() {
     cleanup_source: false,
     copy_sidecars: false,
   })
+  // 新增后自动切到新映射（Tab 与内容同步）
+  activePairIndex.value = config.value.sync_pairs.length - 1
 }
 
 // 前端只做字符串前缀近似判断（不解析符号链接），最终以运行时日志为准
@@ -1062,6 +1074,13 @@ function sidecarPathOverlapReason(pair) {
 
 function removePair(index) {
   config.value.sync_pairs.splice(index, 1)
+  // 删除当前映射后落到相邻项：删中间/第一个时 idx 自然指向下一项，
+  // 删最后一个则回退到前一个；全部删空回到第 0 项（空态提示接管）。
+  if (config.value.sync_pairs.length) {
+    activePairIndex.value = Math.min(index, config.value.sync_pairs.length - 1)
+  } else {
+    activePairIndex.value = 0
+  }
 }
 
 function notifyClose() {

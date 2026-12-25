@@ -187,3 +187,41 @@ def test_backend_reads_generator_in_all_four_places():
     assert 'config["strm_generator"] = self._strm_generator' in init_src
     # init_plugin 关闭时结清遗留观察
     assert "_retire_strm_watch_if_disabled" in init_src
+
+
+# ---------------------------------------------------------------------------
+# 映射列表 Tab + 左右滑动结构（v1.1.2 交互改造）
+# ---------------------------------------------------------------------------
+
+def test_mapping_list_uses_tabs_and_window():
+    """映射列表改为 Tab 条 + v-window 左右滑动，一次只显示一个映射卡片。"""
+    cfg = _vue_text("Config.vue")
+    assert '<v-tabs v-model="activePairIndex"' in cfg
+    assert '<v-window v-model="activePairIndex">' in cfg
+    assert '<v-window-item v-for="(pair, idx) in config.sync_pairs"' in cfg
+    assert "映射任务 #{{ idx + 1 }}" in cfg
+    # 一次只渲染一个映射：卡片在 v-window-item 内部
+    win_pos = cfg.index('<v-window v-model="activePairIndex">')
+    card_pos = cfg.index('class="pair-card radius-lg pa-4"', win_pos)
+    assert card_pos > win_pos
+
+
+def test_pair_functions_manage_active_tab_index():
+    """添加后自动切到新映射，删除后落到相邻项，删空回到第 0 项。"""
+    cfg = _vue_text("Config.vue")
+    add_fn = cfg[cfg.index("function addPair()"):]
+    add_fn = add_fn[:add_fn.index("\n}\n")]
+    assert "activePairIndex.value = config.value.sync_pairs.length - 1" in add_fn
+
+    rm_fn = cfg[cfg.index("function removePair(index)"):]
+    rm_fn = rm_fn[:rm_fn.index("\n}\n")]
+    assert "activePairIndex.value = Math.min(index, config.value.sync_pairs.length - 1)" in rm_fn
+    assert "activePairIndex.value = 0" in rm_fn
+
+
+def test_empty_state_and_tab_bar_preserved():
+    """空态提示保留；Tab 条带 show-arrows 处理移动端溢出。"""
+    cfg = _vue_text("Config.vue")
+    assert "暂未配置任何目录映射" in cfg
+    assert '<v-tabs v-model="activePairIndex" color="primary" density="compact" grow show-arrows' in cfg
+    assert "const activePairIndex = ref(0)" in cfg
