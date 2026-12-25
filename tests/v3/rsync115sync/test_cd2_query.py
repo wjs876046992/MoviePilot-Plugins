@@ -507,3 +507,89 @@ def test_dest_paths_and_failed_match_case():
     # 但路径确实能对上——失败状态的查询依赖这一点
     wanted = {cd2.normalize_path(p) for p in candidates}
     assert cd2.normalize_path(uploads[0]["dest_path"]) in wanted
+
+
+def _encode_varint(v: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = v & 0x7F
+        v >>= 7
+        if v:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def _tag(field: int, wire: int) -> bytes:
+    return _encode_varint((field << 3) | wire)
+
+
+def _field_bytes(field: int, raw: bytes) -> bytes:
+    return _tag(field, 2) + _encode_varint(len(raw)) + raw
+
+
+def _field_str(field: int, text: str) -> bytes:
+    return _field_bytes(field, text.encode("utf-8"))
+
+
+def _field_varint(field: int, v: int) -> bytes:
+    return _tag(field, 0) + _encode_varint(v)
+
+
+def test_parse_upload_list_missing_enum_defaults_to_waitfor_preprocessing():
+    """
+    回归（2026-12-25 CD2 1.1.2 真机实测）：
+    CD2 默认 `upload_delay_secs=10` 的前 10 秒里，UploadFileInfo 带
+    `status_text="WaitingforPreprocessing"`（多一个 w），而 `statusEnum` 取
+    proto3 默认值 0 被省略编码 —— 线上字节流里没有 field 8。
+
+    旧实现把缺省 status 设为 -1，导致这批任务不在 `IN_FLIGHT_STATUSES` 里，
+    刚 rsync 进挂载的文件在最开始的 10 秒完全不受 CD2 在传保护。
+    """
+    dest = "/115open/HomeTheater/9KG/某演员/TEST-001/TEST-001.nfo"
+    entry = (
+        _field_str(1, dest)          # key
+        + _field_str(2, dest)        # destPath
+        + _field_varint(3, 4157)     # size
+        + _field_str(5, "WaitingforPreprocessing")  # status text
+        # 注意：刻意不写 field 8（statusEnum=0 在 proto3 中被省略）
+    )
+    msg = _field_varint(1, 1) + _field_bytes(2, entry)  # totalCount=1, uploadFiles
+    items = cd2.parse_upload_list(msg)
+
+    assert len(items) == 1
+    assert items[0]["status"] == cd2.STATUS_WAITFOR_PREPROCESSING
+    assert items[0]["status"] == 0
+    assert items[0]["status_text"] == "WaitingforPreprocessing"
+    assert "WaitingforPreprocessing" not in (
+        cd2.progress_text(items[0]))  # 展示走 STATUS_TEXT 中文文案
+
+
+def test_waitfor_preprocessing_entry_suppresses_and_is_not_failed():
+    """缺省枚举解析为 0 后，端到端进入在传保护而非失败解释，且展示中文文案。"""
+    dest = "/115open/HomeTheater/9KG/某演员/TEST-001/TEST-001.mp4"
+    entry = (
+        _field_str(1, dest) + _field_str(2, dest)
+        + _field_varint(3, 65536)
+        + _field_str(5, "WaitingforPreprocessing")
+    )
+    msg = _field_varint(1, 1) + _field_bytes(2, entry)
+    uploads = cd2.parse_upload_list(msg)
+
+    hits = cd2.find_in_flight([dest], uploads)
+    assert len(hits) == 1
+    assert hits[0]["status"] in cd2.IN_FLIGHT_STATUSES
+    assert hits[0]["status"] in cd2.MOVING_STATUSES
+    assert hits[0]["status"] not in cd2.CD2_FAILED_STATUSES
+    assert cd2.progress_text(hits[0]).startswith("排队中")
+    # 未传任何字节时进度文案应体现 0 B / 总量
+    assert "0 B" in cd2.progress_text(hits[0])
+
+
+def test_explicit_zero_status_enum_still_parses():
+    """显式编码 field 8 = 0 时同样解析为 0。"""
+    dest = "/115open/HomeTheater/TV/ep1.mkv"
+    entry = _field_str(1, dest) + _field_varint(3, 100) + _field_varint(8, 0)
+    items = cd2.parse_upload_list(_field_bytes(2, entry))
+    assert items[0]["status"] == cd2.STATUS_WAITFOR_PREPROCESSING

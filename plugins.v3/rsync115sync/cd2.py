@@ -383,9 +383,15 @@ def parse_upload_list(message: bytes) -> List[Dict[str, Any]]:
     for field, wire, value in _iter_fields(message):
         if field != _RES_UPLOAD_FILES or wire != 2:
             continue
+        # ⚠️ proto3 默认值为 0（WaitforPreprocessing）时字段 8 会被省略编码，
+        # 缺省值必须是 0 而不是 -1：否则任务在 CD2「upload_delay_secs」（默认 10 秒）
+        # 的等待预处理阶段会被解析成未知状态，落到 IN_FLIGHT_STATUSES 之外，
+        # 导致刚写入挂载的文件在最开始的 10 秒内完全失去 CD2 在传保护。
+        # 2026-12-25 在 CD2 1.1.2 上实测确认：此阶段 status_text 为
+        # "WaitingforPreprocessing"（多一个 w）而字段 8 不出现。
         item: Dict[str, Any] = {
             "key": "", "dest_path": "", "size": 0, "transfered": 0,
-            "status": -1, "status_text": "",
+            "status": STATUS_WAITFOR_PREPROCESSING, "status_text": "",
         }
         for f2, w2, v2 in _iter_fields(value):
             if f2 == _UPLOAD_KEY and w2 == 2:

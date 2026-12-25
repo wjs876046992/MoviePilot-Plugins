@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
 - 2026-12-25（Rsync115Sync 保存提示悬浮与移动端列表换行 · alpha）
 - 2026-12-24（Rsync115Sync 共用 strm 目录复制修复 v1.1.1）
 - 2026-12-24（Rsync115Sync 复制刮削伴生文件到 strm 目录 v1.1.0）
@@ -29,6 +30,17 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
+
+**涉及插件：** Rsync115Sync
+
+- **问题**：`cd2.parse_upload_list` 把缺失的 `statusEnum`（字段 8）缺省值设为 -1。proto3 默认值为 0 时不编码进字节流，导致 CD2 前 10 秒「等待预处理」（statusText=`WaitingforPreprocessing`）的任务解析成未知状态，不在 `IN_FLIGHT_STATUSES` 中，失去在传豁免与删旧重传保护（2026-12-25 在 NAS CD2 1.1.2 上实测确认）。
+- **修复**：缺省状态改为 `STATUS_WAITFOR_PREPROCESSING`（0）。
+- **alpha 约定**：版本字段保持 `1.1.1` 不动，不发市场、不部署 NAS；本次仅改后端 Python，无需重建 `dist/`。
+- **测试**：新增 3 条回归测试（省略字段 8 的解析、在传保护归属、显式 0 解析）；`test_cd2_query.py` + `test_cd2_settlement.py` 共 39 条通过；插件无后端测试与基线失败集完全一致（新增 3 条通过）。
 
 ---
 
