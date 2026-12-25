@@ -54,86 +54,69 @@
            于是内容一多就把卡片撑高、一少就塌掉 —— 表现为滚动区行为怪异。
            `flex: 1 1 auto` 由 flex-grow-1 提供，这里只补收缩许可。 -->
       <v-card-text class="pa-4 flex-grow-1 overflow-y-auto body-surface">
-        <!-- 核心指标卡片（两行，共 7 个统计数字）
-             ⚠️ 第一行三个卡片有承重的布局约束（border-top 曾整条不可见），
-             见样式区 .strm-stat-row 的说明与 test_dashboard_stat_row_border.py。
-             第一行**必须保持是这一行**（它是滚动容器顶边对齐的那一行）。 -->
-        <v-row class="mb-2 strm-stat-row">
-          <v-col cols="12" sm="4" class="pa-1">
-            <div class="stat-card stat-info radius-lg pa-3 text-center">
-              <div class="text-h5 font-weight-black text-info">{{ statusData.cooling_count || 0 }}</div>
-              <div class="text-caption text-medium-emphasis mt-1">冷却缓冲中 (设定 {{ statusData.delay_hours || 4 }}h)</div>
-            </div>
-          </v-col>
-          <v-col cols="12" sm="4" class="pa-1">
-            <div class="stat-card stat-primary radius-lg pa-3 text-center">
-              <div class="text-h5 font-weight-black text-primary">{{ statusData.ready_count || 0 }}</div>
-              <div class="text-caption text-medium-emphasis mt-1">冷却就绪待传输</div>
-            </div>
-          </v-col>
-          <v-col cols="12" sm="4" class="pa-1">
-            <div class="stat-card stat-error radius-lg pa-3 text-center">
-              <div class="text-h5 font-weight-black text-error">
-                {{ brokenCount }}
+        <!-- 五段流转链路：取代原先 7 张并列统计卡。每段说明「正在等什么」，
+             点击跳转到对应过滤后的列表（「已完成」为累计值不可跳转）。 -->
+        <v-row class="mb-2 strm-stat-row flow-row">
+          <v-col cols="12" class="pa-1">
+            <div class="flow-strip">
+              <div class="flow-stage stat-card stat-info radius-lg pa-3 text-center flow-stage-clickable" role="button" @click="goFlow('cooling')">
+                <div class="text-h6 font-weight-black text-info">{{ statusData.cooling_count || 0 }}</div>
+                <div class="text-caption font-weight-bold">冷却缓冲中</div>
+                <div class="text-caption text-medium-emphasis flow-stage-hint">设定 {{ statusData.delay_hours || 4 }}h 后自动上传</div>
               </div>
-              <div class="text-caption text-medium-emphasis mt-1">待重试缺失/残缺文件</div>
+              <div class="flow-stage stat-card stat-primary radius-lg pa-3 text-center flow-stage-clickable" role="button" @click="goFlow('ready')">
+                <div class="text-h6 font-weight-black text-primary">{{ statusData.ready_count || 0 }}</div>
+                <div class="text-caption font-weight-bold">冷却就绪待传</div>
+                <div class="text-caption text-medium-emphasis flow-stage-hint">按限流与批次排队中</div>
+                <div v-if="statusData.backfill_remaining" class="text-caption text-medium-emphasis flow-stage-hint">另有存量补传剩余 {{ statusData.backfill_remaining }}</div>
+              </div>
+              <div class="flow-stage stat-card stat-muted radius-lg pa-3 text-center flow-stage-clickable" role="button" @click="scrollToProgress">
+                <div class="text-h6 font-weight-black">{{ progress ? (progress.phase || '进行中') : '空闲' }}</div>
+                <div class="text-caption font-weight-bold">上传与对账</div>
+                <div class="text-caption text-medium-emphasis flow-stage-hint">
+                  {{ progress ? ('已传 ' + progressFilesDone + '/' + (progress.files_total || '?')) : '当前无正在执行的同步批次' }}
+                </div>
+              </div>
+              <div class="flow-stage stat-card stat-warning radius-lg pa-3 text-center flow-stage-clickable" role="button" @click="goFlow('watching')">
+                <div class="text-h6 font-weight-black text-warning">{{ watchingCount }}</div>
+                <div class="text-caption font-weight-bold">观察确认中</div>
+                <div class="text-caption text-medium-emphasis flow-stage-hint">等 .strm 生成确认</div>
+                <v-btn size="x-small" variant="text" color="primary" radius-sm @click.stop="goPendingCleanup">切到待清理</v-btn>
+              </div>
+              <div class="flow-stage stat-card stat-success radius-lg pa-3 text-center flow-stage-done">
+                <div class="text-h6 font-weight-black text-success">{{ doneTotal }}</div>
+                <div class="text-caption font-weight-bold">已完成（累计）</div>
+                <div class="text-caption text-medium-emphasis flow-stage-hint">累计已同步成功，不逐条列出</div>
+              </div>
             </div>
           </v-col>
         </v-row>
 
-        <!-- 第二行：把"入库发现"与"上传进度"这两件此前只能在提示条里读到的事
-             也做成数字 —— 与上面那行同一个视觉语言，扫一眼就够，不必读句子。
-             刻意选的都是**用户会拿来判断"还要不要做什么"**的量：
-               · 扫描游标是否在走 → 发现层活着没有（不流动 = 新文件不会被发现）
-               · 待观察 / 疑似 → strm 交叉验证要不要我处理
-               · 补传剩余 → 还有多少存量在排队
-               · 窗口用量 → 是不是被限流卡住了（到上限就只剩等待） -->
-        <v-row class="mb-3 stat-row-secondary">
-          <v-col cols="6" sm="3" class="pa-1">
-            <div class="stat-card stat-muted radius-lg pa-2 text-center">
-              <div class="text-subtitle-1 font-weight-black">
-                {{ sourceScanAgoShort }}
-              </div>
-              <div class="text-caption text-medium-emphasis">上次源端扫描</div>
+        <!-- 看板健康自检摘要卡：最近一次自检结果 + 立即自检 / 去修改配置 -->
+        <div class="health-card radius-lg pa-3 mb-3">
+          <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+            <div class="d-flex align-center flex-wrap ga-2">
+              <span class="font-weight-bold text-body-2">健康自检</span>
+              <v-chip v-if="!healthSummary" size="small" variant="tonal">尚未体检</v-chip>
+              <v-chip v-else size="small" :color="overallChipColor(healthSummary.overall)" variant="tonal">{{ overallChipLabel(healthSummary.overall, healthSummary.counts) }}</v-chip>
+              <span v-if="healthSummary && healthSummary.checked_at" class="text-caption text-medium-emphasis wrap-anywhere">检查于 {{ formatCheckedTime(healthSummary.checked_at) }}</span>
             </div>
-          </v-col>
-          <v-col cols="6" sm="3" class="pa-1">
-            <div class="stat-card stat-warning radius-lg pa-2 text-center">
-              <div class="text-subtitle-1 font-weight-black text-warning">{{ watchingCount }}</div>
-              <div class="text-caption text-medium-emphasis">strm 观察中</div>
+            <div class="d-flex align-center flex-wrap ga-2">
+              <v-btn size="small" variant="tonal" color="primary" radius-sm :loading="healthChecking" @click="runHealthCheckFromDashboard">立即自检</v-btn>
+              <v-btn size="small" variant="text" color="primary" radius-sm @click="notifySwitch">去修改配置</v-btn>
             </div>
-          </v-col>
-          <v-col cols="6" sm="3" class="pa-1">
-            <div class="stat-card stat-warning radius-lg pa-2 text-center">
-              <div class="text-subtitle-1 font-weight-black text-warning">{{ strmSuspectCount }}</div>
-              <div class="text-caption text-medium-emphasis">strm 疑似异常</div>
-            </div>
-          </v-col>
-          <v-col cols="6" sm="3" class="pa-1">
-            <div class="stat-card stat-muted radius-lg pa-2 text-center">
-              <div class="text-subtitle-1 font-weight-black">
-                {{ statusData.backfill_remaining || 0 }}<span
-                  v-if="statusData.backfill_total" class="text-caption text-medium-emphasis">/{{ statusData.backfill_total }}</span>
-              </div>
-              <div class="text-caption text-medium-emphasis">存量补传剩余</div>
-            </div>
-          </v-col>
-        </v-row>
-
-        <!-- 累计完成数。v0.6.0 起「已完成」的文件不再逐条出现在列表里（后端只下发
-             活跃条目）—— 没有这一行，处理完的文件就像凭空蒸发了一样。
-             ⚠️ 它只是数字：没有 done 标签、不可点，点进去必然是空的；
-             挂在统计行之下而不是标签角标旁 —— 标签数的是"列表里有什么"，
-             这个数恰恰不在任何标签的列表里。为 0 时不占位（新装没有可解释的消失）。 -->
-        <div v-if="doneTotal" class="text-caption text-medium-emphasis mb-3">
-          已完成 {{ doneTotal }} 个文件（累计 —— 已同步成功的不再列入下方清单）
+          </div>
+          <div v-if="healthError" class="text-caption text-warning mt-1">{{ healthError }}</div>
+          <div v-if="healthSummary && healthSummary.highlights && healthSummary.highlights.length" class="text-caption text-medium-emphasis mt-1 wrap-anywhere">
+            {{ healthSummary.highlights.join('；') }}
+          </div>
         </div>
 
         <!-- 传输进度：**只在跑同步时出现**（statusData.progress 为 null 时整块隐藏）。
              为什么要有它：在此之前一次 28 分钟的传输在看板上全程是黑屏 ——
              唯一能看到的只有「正在同步 ⏳」这五个字。
              数据来自 rsync 的 --info=progress2（整批累计），字段含义见 progress.py。 -->
-        <div v-if="progress" class="progress-card radius-lg pa-3 mb-3">
+        <div v-if="progress" id="progress-card" class="progress-card radius-lg pa-3 mb-3">
           <div class="d-flex align-center flex-wrap ga-2 mb-2">
             <v-icon size="16" class="progress-icon">mdi-cloud-upload-outline</v-icon>
             <span class="font-weight-medium text-body-2">{{ progress.phase || '传输' }}</span>
@@ -183,107 +166,28 @@
           </div>
         </div>
 
-        <!-- 补传 / 限流 / 源端扫描提示：用通俗文字说明“为什么慢、还要多久” -->
-        <!-- ⚠️ 外层条件必须包含 failedCount（review F6）：CD2 相关的说明里有一段
-             专门讲「刚传完的大文件可能被暂时判为失败」，而那种状态下往往既没有
-             观察条目、也没有补传/限流提示 —— 缺了它，正是写给这批人的话永远
-             显示不出来。 -->
+        <!-- 分级异常汇总区：收拢对账异常、strm 疑似、风控退避、扫描滞后、CD2 与
+             Webhook 异常；全部正常时不渲染，不占首屏空间。 -->
         <v-alert
-          v-if="statusData.backfill_remaining || isThrottled || statusData.stale_count || watchingCount || failedCount || sourceScanProblem || helperHealthWarning"
-          :type="isThrottled || sourceScanProblem || helperHealthWarning ? 'warning' : 'info'"
+          v-if="exceptionSummaryItems.length"
+          :type="exceptionSummaryHasWarning ? 'warning' : 'info'"
           variant="tonal"
           density="compact"
           class="radius-sm mb-3 text-body-2"
         >
-          <!-- 助手健康：**必须排在最前**。它解释的是「你接下来收到的一批疑似告警
-               可能全是误报」，而下面的疑似/观察数字正是被它影响的那些 —— 先看到
-               结论再看数字，才不会照着误报去删旧重传。
-               措辞刻意留出第二条出口：strm_dir 允许用户接任意 strm 生成插件，
-               插件无法可靠区分，因此不能说死"功能不可用"。 -->
-          <div v-if="helperHealthWarning" class="font-weight-medium">
-            ⚠️ {{ helperHealthReason }}
-            <div class="mt-1 font-weight-regular">
-              当前可能<b>没有插件在生成 .strm 指针文件</b>，因此同步成功的文件会在宽限期后
-              集中进入「疑似上传异常」—— 这些告警<b>可能全是误报</b>，请先确认助手状态，
-              不要急着删旧重传。
-              <br>若你使用<b>其它</b> strm 插件生成指针文件，本条可忽略。
-            </div>
-          </div>
-          <div v-if="isThrottled" class="font-weight-medium">
-            ⏸ 为避免触发 115 风控，上传已自动暂停，约 {{ blockedMinutes }} 分钟后恢复，无需手动操作。
-            <template v-if="statusData.backoff_count">
-              <div class="text-caption text-medium-emphasis mt-1">
-                历史累计退避 {{ statusData.backoff_count }} 次 —— 频繁退避说明阈值偏紧，
-                可在配置页调大批次上限或窗口配额。
-              </div>
-            </template>
-          </div>
-          <div v-if="statusData.backfill_remaining">
-            存量补传进行中：剩余 <strong>{{ statusData.backfill_remaining }}</strong>
-            <template v-if="statusData.backfill_total"> / 共 {{ statusData.backfill_total }}</template> 个。
-            为防风控，每个时间窗口最多上传 {{ statusData.upload_max_per_window }} 个
-            （本窗口已用 {{ statusData.upload_window_count }} 个<template v-if="statusData.upload_window_reset_min">，约 {{ statusData.upload_window_reset_min }} 分钟后重置</template>），未传完的会自动继续。
-          </div>
-          <div v-if="statusData.stale_count">
-            🗑️ <strong>{{ statusData.stale_count }}</strong> 个队列条目的源文件已从本地删除，
-            将在下轮同步时自动移出（不计入上方「冷却中 / 就绪」数字）。
-          </div>
-          <!-- 源端扫描是入库发现的**主通道**，它停摆 = 新文件不会被发现。
-               因此这里显示的不是"进度"而是"健康状况"：游标落后多久。
-               一行数字就能区分「扫描没跑」与「扫描跑了但没新文件」。 -->
-          <div v-if="sourceScanProblem" class="font-weight-medium">
-            🔍 源端扫描已 <strong>{{ sourceScanAgoText }}</strong> 未推进 ——
-            新入库的文件不会被发现。请检查「源端扫描入库」开关是否开启、映射源目录是否可读，
-            或查看日志中最近一条「源端扫描」记录。
-          </div>
-          <!-- ⚠️ 措辞必须跟着助手健康走：助手在跑时这些条目「属正常等待」，
-               助手不在跑时它们**必然**到期转疑似。同一句话在两种状态下说完相反的
-               意思，会让用户照着"无需处理"忽略掉一批真告警。 -->
-          <div v-if="watchingCount">
-            📺 strm 交叉验证进行中：<strong>{{ watchingCount }}</strong> 个文件处于观察期，
-            {{ statusData.strm_grace_minutes }} 分钟内未生成对应 .strm 才会被标记为「疑似上传异常」。
-            <template v-if="helperHealthWarning">
-              <b>但当前没有插件在生成 .strm，这些条目到期后大概率全部会被判为疑似
-              （很可能是误报）</b>，请先解决上方助手问题。
-            </template>
-            <template v-else>
-              属正常等待，无需处理。
-            </template>
-          </div>
-          <!-- CD2 队列核对的状态 —— ⚠️ **必须独立于 watchingCount**。
-               它此前嵌在上面那个 `v-if="watchingCount"` 里，于是出现了完全相反的
-               行为：这个保护的主要作用就是让文件不进疑似、观察期因此变短或归零，
-               而一旦归零，解释"这个保护有没有在工作"的那一行就**跟着消失**。
-               越是有用越看不见，等于白做。
-               它本身是"保护机制的健康状况"，与"有没有文件在观察"无关，
-               因此提升为同级独立块。 -->
-          <div v-if="statusData.cd2_query_enabled" class="mt-1">
-            <template v-if="statusData.cd2_token_set">
-              📤 CD2 队列核对已启用：正在上传的文件不会被判疑似、不会失败计重试次数，也不会被删旧重传。
-            </template>
-            <template v-else>
-              ⚠️ CD2 队列核对已开启，但<b>尚未填写 API Token</b>，实际未生效。
-            </template>
-            <div v-if="statusData.cd2_last_error" class="mt-1 text-caption text-warning">
-              上次查询失败（已按原判据处理）：{{ statusData.cd2_last_error }}
-            </div>
-            <div v-if="Number(statusData.cd2_backoff_remaining) > 0" class="mt-1 text-caption text-warning">
-              查询退避中：约 {{ Math.ceil(Number(statusData.cd2_backoff_remaining) / 60) }} 分钟后重试。
-            </div>
-          </div>
-          <!-- 未启用时的建议：只在确实有文件在观察或失败时才提 —— 没有可被误伤的
-               对象时，劝用户去开一个开关只会变成噪音。
-               ⚠️ 文案只承诺代码真会做的事（review F7）：开启后由定时巡检自动纠正
-               （30 分钟节流）；**未开启时不会有任何自动纠正**，下一次对账才会
-               重新判定。原先写「下一轮会自动纠正」在未开启分支里是假承诺。 -->
-          <div v-else-if="watchingCount || failedCount" class="mt-1">
-            💡 未开启 CD2 队列核对：大文件可能在宽限期内传不完而被反复判疑似；
-            刚传完的大文件也可能被<b>暂时判为失败</b>（CD2 还没刷新挂载视图），
-            下一次对账会重新判定 —— 期间它可能占用一次重试计数。
-            <b>建议开启「上传中文件不判疑似」</b>（配置页 → strm 交叉验证）：
-            开启后判失败前会先问 CD2，并在定时巡检时自动把「其实还在传」的失败条目移回队列。
+          <div v-for="(it, i) in exceptionSummaryItems" :key="'exc-' + i" class="exc-row" :class="i ? 'mt-1' : ''">
+            <span>{{ it.text }}</span>
+            <v-btn v-if="it.action" size="x-small" variant="text" color="primary" radius-sm @click="it.action()">{{ it.actionLabel }}</v-btn>
           </div>
         </v-alert>
+
+        <!-- CD2 队列核对状态：独立于观察期块（观察归零时提示也不消失） -->
+        <div v-if="statusData.cd2_query_enabled" class="text-caption mb-2">
+          <template v-if="statusData.cd2_token_set">📤 CD2 队列核对已启用：正在上传的文件不会被判疑似、不会失败计重试次数，也不会被删旧重传。</template>
+          <template v-else>⚠️ CD2 队列核对已开启，但<b>尚未填写 API Token</b>，实际未生效。</template>
+          <span v-if="statusData.cd2_last_error"> · 上次查询失败（已按原判据处理）：{{ statusData.cd2_last_error }}</span>
+          <span v-if="Number(statusData.cd2_backoff_remaining) > 0"> · 查询退避中，约 {{ Math.ceil(Number(statusData.cd2_backoff_remaining) / 60) }} 分钟后重试。</span>
+        </div>
 
         <!-- Webhook 入库运行态（第二来源）：只在**收到过请求**时才出现。
              平时不占位 —— 绝大多数用户走的是宿主的整理事件，给他们看一块永远
@@ -497,7 +401,13 @@
           </div>
         </CollapsibleNote>
 
-        <v-tabs v-model="currentTab" color="primary" density="compact" show-arrows class="mb-3 border-b">
+        <div v-if="queueStateFilter || failedStateFilter" class="d-flex align-center flex-wrap ga-2 mb-2">
+          <v-chip size="small" color="primary" variant="tonal" closable @click:close="clearFlowFilter">
+            当前仅显示：{{ flowFilterLabel }}
+          </v-chip>
+          <span class="text-caption text-medium-emphasis">点击顶部 Tab 可恢复完整列表</span>
+        </div>
+        <v-tabs v-model="currentTab" color="primary" density="compact" show-arrows class="mb-3 border-b" @click="onManualTabClick">
           <v-tab value="queue">
             <v-icon start size="16">mdi-timer-sand</v-icon>
             入库延迟冷却队列 ({{ queueTabCount }})
@@ -633,7 +543,7 @@
 
         <!-- 标签 2：对账异常与失败清单 -->
         <div v-if="currentTab === 'failed'">
-          <div v-if="failedCount" class="d-flex flex-column ga-2">
+          <div v-if="failedCount && (failedStateFilter === '' || failedStateFilter === 'broken')" class="d-flex flex-column ga-2">
             <!-- 缺失未同步 + 大小残缺：合并为一个列表以便统一分页 -->
             <div v-for="entry in failedPaged.slice" :key="entry.kind + ':' + entry.file" class="failed-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
               <div class="list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0">
@@ -762,7 +672,8 @@
         <div v-if="currentTab === 'failed'">
 <!-- 有配置 strm 目录就渲染本区（即使清单为空）—— 否则用户找不到「主动扫描」
                入口，而扫描正是清单为空时最需要的功能（发现从未被观察过的坏文件） -->
-          <div v-if="strmConfigured" class="mt-4">
+          <div v-if="strmConfigured && (failedStateFilter === '' || failedStateFilter === 'strm' || failedStateFilter === 'watching')" class="mt-4">
+            <template v-if="failedStateFilter === '' || failedStateFilter === 'strm'">
             <div class="d-flex align-center flex-wrap ga-2 mb-2">
               <v-icon size="18" color="warning">mdi-television-classic-off</v-icon>
               <span class="font-weight-bold text-body-2">strm 疑似上传异常 ({{ strmSuspectCount }})</span>
@@ -903,6 +814,8 @@
               <div class="font-weight-medium" style="white-space: pre-wrap">{{ plainText(strmScanMsg) }}</div>
             </v-alert>
 
+            </template>
+
             <!-- 观察期明细：这些文件刚同步成功、还在等 strm 生成（宽限期内），
                  属正常等待 —— 展示出来是为了让用户知道「谁在等、还要等多久」。
 
@@ -919,7 +832,7 @@
                  strm 出来了（刚跑完生成任务），却只能干等下一轮巡检（最长 30 分钟）。
                  补生成之后的等待尤其需要这个按钮：助手是异步长任务，用户想知道
                  「到底出来了没」只能靠它。 -->
-            <div v-if="watchingCount" class="d-flex align-center flex-wrap ga-2 mb-2">
+            <div v-if="watchingCount && (failedStateFilter === '' || failedStateFilter === 'watching')" class="d-flex align-center flex-wrap ga-2 mb-2">
               <span class="text-caption text-medium-emphasis">
                 观察期 {{ watchingCount }} 个文件
               </span>
@@ -1434,6 +1347,13 @@ const retrying = ref(false)
 const currentTab = ref('queue')
 const actionMsg = ref('')
 
+// 流转链路过滤（不持久化）：空串代表合并拉取，与 goFlow / 手动点 Tab 配合
+const queueStateFilter = ref('')
+const failedStateFilter = ref('')
+const healthSummary = ref(null)
+const healthChecking = ref(false)
+const healthError = ref('')
+
 // 最近动态（只读事件流水）：首屏默认展开前 20 条，不参与 5 秒轮询重置
 const recentEvents = ref([])
 const recentEventsLoading = ref(false)
@@ -1529,6 +1449,107 @@ const cd2WarningItems = computed(() => {
   }
   return out
 })
+
+// 分级异常汇总（替代多条并列横幅；全部正常时为空不渲染）
+const exceptionSummaryItems = computed(() => {
+  const items = []
+  const st = statusData.value
+  if (helperHealthWarning.value) {
+    items.push({ text: `⚠️ ${helperHealthReason.value}：当前可能没有插件在生成 .strm 指针文件，后续疑似告警可能全是误报。` })
+  }
+  if (isThrottled.value) {
+    let t = `⏸ 为避免触发 115 风控，上传已自动暂停，约 ${blockedMinutes.value} 分钟后恢复，无需手动操作。`
+    if (st.backoff_count) t += `（历史累计退避 ${st.backoff_count} 次，频繁退避说明阈值偏紧。）`
+    items.push({ text: t })
+  }
+  if (sourceScanProblem.value) {
+    items.push({ text: `🔍 源端扫描已 ${sourceScanAgoText.value} 未推进 —— 新入库的文件不会被发现，请检查「源端扫描入库」开关与映射源目录是否可读。` })
+  }
+  if (failedCount.value > 0) {
+    items.push({ text: `对账异常 ${failedCount.value} 个`, actionLabel: '查看', action: () => goFlow('broken') })
+  }
+  if (strmSuspectCount.value > 0) {
+    items.push({ text: `strm 疑似异常 ${strmSuspectCount.value} 个`, actionLabel: '查看', action: () => goFlow('strm') })
+  }
+  if (watchingCount.value > 0) {
+    items.push({ text: `📺 strm 交叉验证进行中：${watchingCount.value} 个文件处于观察期（宽限期 ${st.strm_grace_minutes} 分钟内等 .strm 生成确认）。` })
+  }
+  for (const w of cd2WarningItems.value) items.push({ text: w })
+  if (st.backfill_remaining) {
+    items.push({ text: `存量补传进行中：剩余 ${st.backfill_remaining}${st.backfill_total ? ' / 共 ' + st.backfill_total : ''} 个（每窗口最多 ${st.upload_max_per_window} 个，本窗口已用 ${st.upload_window_count} 个）。` })
+  }
+  if (st.stale_count) {
+    items.push({ text: `🗑️ ${st.stale_count} 个队列条目的源文件已从本地删除，将在下轮同步时自动移出。` })
+  }
+  if (webhookIssueActive.value) {
+    const w = webhookStat.value
+    items.push({ text: `🪝 Webhook 异常：被拒 ${w.rejected || 0} 条，未识别 ${w.unrecognized || 0} 条。` })
+  }
+  return items
+})
+const exceptionSummaryHasWarning = computed(() =>
+  isThrottled.value || sourceScanProblem.value || helperHealthWarning.value
+  || failedCount.value > 0 || strmSuspectCount.value > 0
+  || cd2WarningItems.value.length > 0 || webhookIssueActive.value
+)
+
+const flowFilterLabel = computed(() => {
+  if (queueStateFilter.value === 'cooling') return '冷却缓冲中'
+  if (queueStateFilter.value === 'ready') return '冷却就绪待传'
+  if (failedStateFilter.value === 'broken') return '对账异常'
+  if (failedStateFilter.value === 'strm') return 'strm 疑似异常'
+  if (failedStateFilter.value === 'watching') return '观察确认中'
+  return ''
+})
+
+function overallChipColor(overall) {
+  return { ok: 'success', notice: 'warning', severe: 'error', unverified: 'info' }[overall] || 'default'
+}
+
+function overallChipLabel(overall, counts) {
+  const c = counts || {}
+  if (overall === 'ok') return '环境正常，参数合理'
+  if (overall === 'severe') return `发现 ${c.severe || 0} 项严重问题`
+  if (overall === 'unverified') return `部分项目未核实（${c.unverified || 0} 项）`
+  return `可正常使用，有 ${c.notice || 0} 项建议优化`
+}
+
+function formatCheckedTime(ts) {
+  const d = new Date(Number(ts) * 1000)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+async function loadHealthSummary() {
+  try {
+    const res = await props.api.get('plugin/Rsync115Sync/health_summary')
+    if (res && res.success && res.summary) {
+      healthSummary.value = res.summary
+      healthError.value = ''
+    }
+  } catch (_e) {
+    // 摘要读取失败不影响看板其它区域
+  }
+}
+
+async function runHealthCheckFromDashboard() {
+  if (healthChecking.value) return
+  healthChecking.value = true
+  healthError.value = ''
+  try {
+    const res = await props.api.post('plugin/Rsync115Sync/health_check', { persist: true })
+    if (res && res.success) {
+      healthSummary.value = res.summary || healthSummary.value
+    } else {
+      healthError.value = (res && res.message) || '健康自检暂不可用，请稍后再试'
+    }
+  } catch (e) {
+    healthError.value = '健康自检请求失败：' + (e?.message || e)
+  } finally {
+    healthChecking.value = false
+  }
+}
 
 // 后端真实分页：每页固定 30 条，按标签/列表独立请求 LIMIT/OFFSET。
 const PAGE_SIZE = 30
@@ -2326,6 +2347,72 @@ function notifySwitch() {
   emit('switch')
 }
 
+function tabStateQuery(tab, qFilter, fFilter) {
+  if (tab === 'queue') return qFilter || 'cooling,ready'
+  if (tab === 'failed') {
+    if (fFilter === 'strm') return 'suspect'
+    if (fFilter === 'broken' || fFilter === 'watching') return fFilter
+    return ''
+  }
+  return ''
+}
+
+function goFlow(kind) {
+  let targetTab = 'queue'
+  if (kind === 'cooling') {
+    queueStateFilter.value = 'cooling'; failedStateFilter.value = ''; targetTab = 'queue'
+  } else if (kind === 'ready') {
+    queueStateFilter.value = 'ready'; failedStateFilter.value = ''; targetTab = 'queue'
+  } else if (kind === 'watching') {
+    failedStateFilter.value = 'watching'; queueStateFilter.value = ''; targetTab = 'failed'
+  } else if (kind === 'broken') {
+    failedStateFilter.value = 'broken'; queueStateFilter.value = ''; targetTab = 'failed'
+  } else if (kind === 'strm') {
+    failedStateFilter.value = 'strm'; queueStateFilter.value = ''; targetTab = 'failed'
+  } else {
+    return
+  }
+  pageQueue.value = 1
+  pageFailed.value = 1
+  pageWatching.value = 1
+  pageStrm.value = 1
+  if (currentTab.value === targetTab) {
+    fetchTabItems()
+  } else {
+    currentTab.value = targetTab
+  }
+}
+
+function clearFlowFilter() {
+  queueStateFilter.value = ''
+  failedStateFilter.value = ''
+  pageQueue.value = 1
+  pageFailed.value = 1
+  pageWatching.value = 1
+  pageStrm.value = 1
+  fetchTabItems()
+}
+
+function onManualTabClick() {
+  if (!queueStateFilter.value && !failedStateFilter.value) return
+  const tabAtClick = currentTab.value
+  queueStateFilter.value = ''
+  failedStateFilter.value = ''
+  // 若点击的是当前已激活的 Tab（currentTab 不变、watch 不触发），补一次刷新
+  setTimeout(() => {
+    if (currentTab.value === tabAtClick) fetchTabItems()
+  }, 0)
+}
+
+function goPendingCleanup() {
+  currentTab.value = 'pending_cleanup'
+}
+
+function scrollToProgress() {
+  const el = document.getElementById('progress-card')
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' })
+}
+
 async function fetchItemsPage(stateParam, pageRef, targetRef, jumpKey = '') {
   const itRes = await props.api.get('plugin/Rsync115Sync/items', {
     params: { state: stateParam, page: pageRef.value, page_size: PAGE_SIZE },
@@ -2377,13 +2464,31 @@ async function fetchPendingCleanupPage() {
 
 async function fetchTabItems(skipPendingCleanup = false) {
   if (currentTab.value === 'queue') {
-    await fetchItemsPage('cooling,ready', pageQueue, queuePageData, 'queue')
+    const state = tabStateQuery('queue', queueStateFilter.value, '')
+    if (queueStateFilter.value && queueStateFilter.value !== 'cooling,ready') {
+      queuePageData.value = { items: [], total: 0, page: 1, pages: 1 }
+    }
+    await fetchItemsPage(state, pageQueue, queuePageData, 'queue')
   } else if (currentTab.value === 'failed') {
-    await Promise.all([
-      fetchItemsPage('broken', pageFailed, failedPageData, 'failed'),
-      fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'),
-      fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'),
-    ])
+    const filtered = failedStateFilter.value
+    if (filtered) {
+      const q = tabStateQuery('failed', '', filtered)
+      const wanted = new Set(q.split(','))
+      if (!wanted.has('broken')) failedPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      if (!wanted.has('watching')) watchingPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      if (!wanted.has('suspect')) strmPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      const reqs = []
+      if (wanted.has('broken')) reqs.push(fetchItemsPage('broken', pageFailed, failedPageData, 'failed'))
+      if (wanted.has('watching')) reqs.push(fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'))
+      if (wanted.has('suspect')) reqs.push(fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'))
+      await Promise.all(reqs)
+    } else {
+      await Promise.all([
+        fetchItemsPage('broken', pageFailed, failedPageData, 'failed'),
+        fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'),
+        fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'),
+      ])
+    }
   } else if (currentTab.value === 'pending_cleanup') {
     if (!skipPendingCleanup) await fetchPendingCleanupPage()
   } else {
@@ -2398,13 +2503,23 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
   pageRef.value = clamped
   jumpInputs.value[listKey] = String(clamped)
   if (listKey === 'queue') {
-    await fetchItemsPage('cooling,ready', pageQueue, queuePageData)
-  } else if (listKey === 'failed') {
-    await fetchItemsPage('broken', pageFailed, failedPageData)
-  } else if (listKey === 'watching') {
-    await fetchItemsPage('watching', pageWatching, watchingPageData)
-  } else if (listKey === 'strm') {
-    await fetchItemsPage('suspect', pageStrm, strmPageData)
+    const state = tabStateQuery('queue', queueStateFilter.value, '') || 'cooling,ready'
+    await fetchItemsPage(state, pageQueue, queuePageData)
+  } else if (listKey === 'failed' || listKey === 'watching' || listKey === 'strm') {
+    const f = failedStateFilter.value
+    if (f === 'broken') {
+      await fetchItemsPage('broken', pageFailed, failedPageData)
+    } else if (f === 'watching') {
+      await fetchItemsPage('watching', pageWatching, watchingPageData)
+    } else if (f === 'strm') {
+      await fetchItemsPage('suspect', pageStrm, strmPageData)
+    } else if (listKey === 'failed') {
+      await fetchItemsPage('broken', pageFailed, failedPageData)
+    } else if (listKey === 'watching') {
+      await fetchItemsPage('watching', pageWatching, watchingPageData)
+    } else {
+      await fetchItemsPage('suspect', pageStrm, strmPageData)
+    }
   } else if (listKey === 'pending_cleanup') {
     await fetchPendingCleanupPage()
   } else if (listKey === 'ignored') {
@@ -2610,6 +2725,7 @@ function reschedule() {
 onMounted(() => {
   fetchStatus()
   fetchRecentEvents()
+  loadHealthSummary()
   timer = setInterval(() => fetchStatus(true), pollMs)
 })
 
@@ -2807,6 +2923,32 @@ onUnmounted(() => {
    宿主移动端可用宽度很窄，且卡片内还有 pa-3/pa-4 内边距，
    原先一排横向按钮必然溢出到卡片外。以下按「窄屏纵向堆叠、宽屏恢复横排」处理，
    断点沿用 Vuetify 的 sm（600px），与模板里的 flex-sm-row 保持一致。 */
+.flow-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.flow-stage {
+  flex: 1 1 0;
+  min-width: 128px;
+}
+.flow-stage-clickable {
+  cursor: pointer;
+}
+.flow-stage-hint {
+  line-height: 1.35;
+}
+.health-card {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+}
+.exc-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 @media (max-width: 599.98px) {
   /* 移动端收窄外层留白，把宽度还给内容（外层 + 卡片内层共省下约 36px） */
   .plugin-page {
