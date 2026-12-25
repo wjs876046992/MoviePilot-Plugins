@@ -1382,6 +1382,37 @@
         </div>
       </v-card-text>
     </v-card>
+
+    <!-- 最近动态：只读事件流水（主键倒序，首屏默认展开前 20 条，可加载更多） -->
+    <v-card class="radius-lg mt-4" variant="outlined">
+      <v-card-text class="pa-3">
+        <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-1">
+          <div class="font-weight-bold text-body-2">最近动态</div>
+          <div class="d-flex align-center ga-2">
+            <v-btn size="x-small" variant="text" radius-sm @click="recentEventsExpanded = !recentEventsExpanded">
+              {{ recentEventsExpanded ? '收起' : '展开' }}
+            </v-btn>
+            <v-btn size="x-small" variant="tonal" color="primary" radius-sm :loading="recentEventsLoading" @click="refreshRecentEvents">刷新动态</v-btn>
+          </div>
+        </div>
+        <div class="text-caption text-medium-emphasis mb-2">记录入库、确认完成与异常离开轨迹（只读）</div>
+        <div v-if="recentEventsDegraded" class="text-caption text-warning">台账暂不可用，事件记录无法读取（不影响文件同步）</div>
+        <template v-else-if="recentEventsExpanded">
+          <div v-if="recentEvents.length" class="d-flex flex-column ga-2">
+            <div v-for="ev in recentEvents" :key="ev.id" class="event-row d-flex flex-column ga-1">
+              <div class="d-flex align-center flex-wrap ga-2">
+                <span class="text-caption text-medium-emphasis event-time">{{ eventTimeLabel(ev.at) }}</span>
+                <span class="text-caption font-weight-medium">{{ eventActionLabel(ev.action, ev.detail) }}</span>
+              </div>
+              <div class="text-caption wrap-anywhere">{{ ev.key }}</div>
+              <div v-if="ev.detail && ev.action !== 'dequeue'" class="text-caption text-medium-emphasis wrap-anywhere">{{ ev.detail }}</div>
+            </div>
+            <v-btn v-if="recentEventsHasMore" size="small" variant="tonal" radius-sm :loading="recentEventsLoading" @click="loadMoreRecentEvents">加载更多</v-btn>
+          </div>
+          <div v-else-if="!recentEventsLoading" class="text-caption text-medium-emphasis">暂无事件记录</div>
+        </template>
+      </v-card-text>
+    </v-card>
   </div>
 </template>
 
@@ -1402,6 +1433,13 @@ const runningNow = ref(false)
 const retrying = ref(false)
 const currentTab = ref('queue')
 const actionMsg = ref('')
+
+// 最近动态（只读事件流水）：首屏默认展开前 20 条，不参与 5 秒轮询重置
+const recentEvents = ref([])
+const recentEventsLoading = ref(false)
+const recentEventsDegraded = ref(false)
+const recentEventsExpanded = ref(true)
+const recentEventsHasMore = ref(false)
 
 const statusData = ref({
   is_running: false,
@@ -2374,6 +2412,90 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
   }
 }
 
+// ---- 最近动态：动作中文标签、时间格式与键集分页 ----
+const EVENT_ACTION_LABELS = {
+  enqueue: '加入冷却队列',
+  arm_watch: '进入 .strm 观察',
+  suspect: '疑似上传异常',
+  fail: '对账异常',
+  dequeue: '离开队列',
+  done: '已确认同步完成',
+  cleaned: '源文件已清理',
+  ignore: '已加入忽略',
+}
+const DEQUEUE_STATUS_LABELS = {
+  candidate: '冷却队列',
+  pending_verify: '观察期',
+  suspect: '疑似清单',
+  failed: '异常清单',
+  done: '已完成',
+  backfill: '补传队列',
+}
+
+function eventActionLabel(action, detail) {
+  if (action === 'dequeue') {
+    const src = DEQUEUE_STATUS_LABELS[detail] || (detail ? String(detail).slice(0, 30) : '')
+    return src ? `离开${src}` : '离开队列'
+  }
+  return EVENT_ACTION_LABELS[action] || String(action || '').slice(0, 40)
+}
+
+function eventTimeLabel(at) {
+  const d = new Date(Number(at) * 1000)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  const now = new Date()
+  const sameDay = d.getFullYear() === now.getFullYear()
+    && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  const hms = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return sameDay ? hms : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function mergeRecentEvents(existing, incoming) {
+  const seen = new Set((existing || []).map((e) => e.id))
+  const out = [...(existing || [])]
+  for (const ev of incoming || []) {
+    if (!seen.has(ev.id)) {
+      seen.add(ev.id)
+      out.push(ev)
+    }
+  }
+  return out
+}
+
+async function fetchRecentEvents(beforeId = null) {
+  recentEventsLoading.value = true
+  try {
+    let url = 'plugin/Rsync115Sync/events?limit=20'
+    if (beforeId !== null && beforeId !== undefined) {
+      url += `&before_id=${encodeURIComponent(beforeId)}`
+    }
+    const res = await props.api.get(url)
+    if (res && res.success) {
+      recentEventsDegraded.value = res.degraded === true
+      const items = Array.isArray(res.items) ? res.items : []
+      recentEvents.value = beforeId == null ? items : mergeRecentEvents(recentEvents.value, items)
+      recentEventsHasMore.value = items.length === 20
+    }
+  } catch (e) {
+    recentEventsDegraded.value = true
+  } finally {
+    recentEventsLoading.value = false
+  }
+}
+
+async function refreshRecentEvents() {
+  recentEvents.value = []
+  recentEventsHasMore.value = false
+  await fetchRecentEvents(null)
+}
+
+async function loadMoreRecentEvents() {
+  if (!recentEvents.value.length) return
+  const lastId = recentEvents.value[recentEvents.value.length - 1].id
+  await fetchRecentEvents(lastId)
+}
+
 watch(currentTab, () => {
   fetchTabItems()
 })
@@ -2487,6 +2609,7 @@ function reschedule() {
 
 onMounted(() => {
   fetchStatus()
+  fetchRecentEvents()
   timer = setInterval(() => fetchStatus(true), pollMs)
 })
 
