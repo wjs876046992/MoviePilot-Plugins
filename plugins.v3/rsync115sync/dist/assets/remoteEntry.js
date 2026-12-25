@@ -5,8 +5,8 @@ const currentImports = {};
       dynamicLoadingCss(["__federation_expose_Page-SuVrjT0m.css","CollapsibleNote-B33Pe3jT.css"], false, './Page');
       return __federation_import('./__federation_expose_Page-DvronuAM.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
 "./Config":()=>{
-      dynamicLoadingCss(["__federation_expose_Config-CbGgVlr3.css","CollapsibleNote-B33Pe3jT.css"], false, './Config');
-      return __federation_import('./__federation_expose_Config-uelkO9Oh.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_Config-oZtKYfeR.css","CollapsibleNote-B33Pe3jT.css"], false, './Config');
+      return __federation_import('./__federation_expose_Config-CfZaOqy_.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;

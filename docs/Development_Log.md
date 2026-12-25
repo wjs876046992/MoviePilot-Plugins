@@ -6,7 +6,7 @@
 
 ## 目录（按日期倒序）
 
-- 2026-12-25（Rsync115Sync 适配 CD2 1.2.x 分页查询 · alpha）
+- 2026-12-25（Rsync115Sync 目录映射 Tab 与 CD2 1.2.x 适配 v1.1.3）
 - 2026-12-25（Rsync115Sync 目录映射改 Tab + 左右滑动 · alpha）
 - 2026-12-25（Rsync115Sync .strm 生成方式选择与体验优化 v1.1.2）
 - 2026-12-24（Rsync115Sync 共用 strm 目录复制修复 v1.1.1）
@@ -31,6 +31,16 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-25（Rsync115Sync 目录映射 Tab 与 CD2 1.2.x 适配 v1.1.3）
+
+**涉及插件：** Rsync115Sync
+
+- **版本与发布**：五处版本字段统一升至 `1.1.3`（`plugin_version`、`package.json`、`Config.vue` 徽标、索引 `version` 与新增 `history.v1.1.3`），`history` 由低版本保留并新键置顶，发布到市场并生成 `Rsync115Sync_v1.1.3` Release。
+- **汇总内容**：把 1.1.2 之后的四项 alpha 改动正式发版：① 配置页「同步目录映射对」改为 `v-tabs` + `v-window`（Tab + 左右滑动），Tab 名取「任务备注名称」（空则回退「映射任务 #N」），PC 端常显左右箭头、手机端隐藏箭头直接滑动，修复 `v-window-item` 缺 `:value` 导致的卡片不联动；② 适配 CloudDrive2 1.2.x 分页查询 `GetUploadFileList`（1.2.0 起不支持 `getAll`），兼容旧版回退。
+- **NAS 前置验证**：NAS 的 CD2 已由 1.1.2 手动升级至 1.2.5（`clouddrive v1.2.5 build 26-12-23 02:35:30`），插件分页逻辑在 1.2.5 上实测通过：真实 16.5 GB 批次中正确识别仍在 CD2 队列的 5 个文件为「排队中」并豁免误判。
 
 ---
 

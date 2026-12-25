@@ -6115,3 +6115,11 @@ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持�
 
 - `test_cd2_query.py` +6：默认分页编码、多页收齐 totalCount、无 totalCount 短页停止、
   重复页防死循环、旧版 getAll 回退、1.2.x 拒绝 getAll 时仍返回空列表。
+
+
+---
+
+## v1.1.3 正式版（目录映射 Tab + CD2 1.2.x 分页适配）
+
+- 合并 1.1.2 之后的 alpha 改动：配置页映射列表改 Tab + 左右滑动（任务备注名做 Tab 名、PC 箭头/手机滑动、修复 `v-window-item` `:value` 联动）；`GetUploadFileList` 改 `itemsPerPage + pageNumber` 分页（CD2 1.2.0 起 `getAll` 不再支持）并兼容 1.1.x。
+- 五处版本字段统一 `1.1.3` 并新增 `history.v1.1.3`；已在 NAS 的 CD2 1.2.5 真机验证（16.5 GB 批次中 5 个排队中文件被正确豁免）。
