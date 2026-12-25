@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-25（Rsync115Sync 配置减负、健康自检与看板流转 · alpha）
 - 2026-12-25（Rsync115Sync 目录映射 Tab 与 CD2 1.2.x 适配 v1.1.3）
 - 2026-12-25（Rsync115Sync 目录映射改 Tab + 左右滑动 · alpha）
 - 2026-12-25（Rsync115Sync .strm 生成方式选择与体验优化 v1.1.2）
@@ -31,6 +32,19 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-25（Rsync115Sync 配置减负、健康自检与看板流转 · alpha）
+
+**涉及插件：** Rsync115Sync（alpha，版本字段保持 1.1.3，未发市场）
+
+- **配置页重构**：首屏收敛为「启用同步助手 + 映射卡片（备注/源/目标/场景预设三选一）+ .strm 生成方式 + 健康自检」；其余参数按六组 `v-show` 折叠详细设置（默认收起，保留 DOM 可搜索），每项配一句建议范围。映射场景仅映射 `cleanup_source`/`copy_sidecars` 两个开关、不落库存储字段，非标准组合显示禁用态「自定义」；`__uid` 在 addPair/loadConfig 生命周期维护并在提交前剥离。CD2 API 地址/Token 输入框不再受 `cd2_query_enabled` 折叠隐藏；移除「不依赖任何插件」误导标签与过期标签页文案。
+- **只读健康自检**：新增 `health.py` 纯规则模块（预设/参数区间/互斥/Cron/路径重叠，零 `app.*` 依赖）；`cd2.py` 新增 `fetch_product_version`（GetRuntimeInfo 字段 2，失败回退 unknown）与 `match_mount_for_dest`（≥2 段后缀对齐、歧义不硬认）。后端 `POST /health_check`、`GET /health_summary`、`GET /events`；自检直调 cd2 底层只读方法，不写运行期缓存/退避；Token 三态且**换地址时不沿用已存 Token**、错误文本脱敏；固定 2 槽 daemon 文件探测池 + 10s 总预算 + 后端非阻塞单飞锁。保存预检仅严重项弹 persistent 对话框（返回修改/仍然保存走原快照/应用选中建议并保存不循环预检）；预检失败不保存。
+- **事件流有界保留**：`events` 表新增 `idx_events_at`；`retire` 不再删除该 key 历史而补写 `done`；清理成功写 `cleaned`；`_add_ignore_rule` 单点写 `ignore`；`_note` 给 fail 事件带 reason detail。保留策略改为「每 key 最近 20 条 + 最长 30 天」（`prune_events`），并在 `_scheduled_sync` 每 24 小时节流裁剪，长运行实例也收敛。
+- **看板**：顶部 7 张统计卡与多条并列横幅改为五段流转链路 + 自检摘要卡 + 分级异常汇总区；流转/异常点击按 `tabStateQuery` 过滤跳转（`fetchTabItems` 与 `goToPage` 共用 state 计算并清空未请求分页桶，failed 三子块 v-if 叠加过滤条件）；新增只读「最近动态」列表（首屏 20 条、加载更多、动作中文标签）。
+- **存量缺陷修复**：`Page.vue` 补传存量媒体改用 POST `/backfill_scan`（原 GET 对 POST-only 端点必 405）；`/status` 增 `enabled`/`listen_transfer`；`webhookVisible` 增 rejected/unrecognized/route_failed；展示 `cd2_backoff_remaining`。
+- **测试**：新增 `test_health_rules.py`、`test_health_api_and_events.py`、`test_backfill_scan_post_and_alerts.py`、`test_recent_events_ui.py`、`test_config_presets_and_groups.py`、`test_health_check_config_ui.py`、`test_dashboard_flow_and_health.py`；改写 `test_config_layout_no_overflow.py` 两条与 `test_sidecar_copy_config_ui.py` 一条；`test_ledger_store.py`/`test_ledger_mapping.py` 改可无宿主加载并更新保留契约。全量 `--noconftest` 失败集合为基线子集（`comm -13 base new` 为空）。
 
 ---
 

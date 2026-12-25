@@ -137,3 +137,20 @@ def test_uid_lifecycle_in_addpair_loadconfig_and_payload():
                     payload_fn = SCRIPT[m.start():i + 1]
                     break
     assert "delete p.__uid" in payload_fn
+
+
+def test_usage_doc_group_names_match_config_vue():
+    """USAGE 中出现的六个详细设置组名必须与 Config.vue 的 groupDefs 标题逐字一致。"""
+    usage_path = None
+    for parent in Path(__file__).resolve().parents:
+        cand = parent / "plugins.v3" / "rsync115sync" / "USAGE.md"
+        if cand.is_file():
+            usage_path = cand
+            break
+    assert usage_path is not None, "USAGE.md 未找到"
+    usage = usage_path.read_text(encoding="utf-8")
+    labels = re.findall(r"label:\s*'([^']+)'", SCRIPT)
+    assert len(labels) >= 6, f"未解析到六个分组标题：{labels}"
+    for label in labels:
+        assert label in usage, f"USAGE.md 缺少详细设置组名：{label}"
+    assert "清理确认依据" in usage, "USAGE 需说明清理确认依据是磁盘 .strm 存在"

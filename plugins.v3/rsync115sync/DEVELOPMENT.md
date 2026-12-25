@@ -6123,3 +6123,15 @@ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持�
 
 - 合并 1.1.2 之后的 alpha 改动：配置页映射列表改 Tab + 左右滑动（任务备注名做 Tab 名、PC 箭头/手机滑动、修复 `v-window-item` `:value` 联动）；`GetUploadFileList` 改 `itemsPerPage + pageNumber` 分页（CD2 1.2.0 起 `getAll` 不再支持）并兼容 1.1.x。
 - 五处版本字段统一 `1.1.3` 并新增 `history.v1.1.3`；已在 NAS 的 CD2 1.2.5 真机验证（16.5 GB 批次中 5 个排队中文件被正确豁免）。
+
+
+---
+
+## 配置减负、只读健康自检与看板流转（alpha，2026-12-25）
+
+- **配置页分层**：首屏 = 总启用 + 映射卡片（备注/源/目标/场景预设）+ .strm 生成方式 + 健康自检；其余 30 个参数进六组 `v-show` 详细设置（默认收起、保留 DOM）。场景预设由 `presetOf`/`applyPreset` 推导，不落库 `scene` 字段；`__uid` 由 addPair 生成、loadConfig 按位置复用、`_payloadForBackend` 剥离。旧的 `showAdvanced` 总开关废弃（onMounted 清理 localStorage 旧键）。
+- **健康自检红线**：只读——不创建测试文件、不调用 115 写接口、不写 `_cd2_cache`/`_cd2_mount_cache`/`_cd2_backoff_until`/`_cd2_last_error`；直接调 `cd2.fetch_mount_map` / `fetch_product_version`（4s 超时）。Token 三态解析复用 `_payloadForBackend` 语义，**换 URL 且未填新 Token 时绝不沿用已存 Token**；错误信息替换 token 为 `***`。文件探测用插件实例级固定 2 槽 daemon 线程池（避免每次新建 ThreadPoolExecutor 在 FUSE 卡死时泄漏线程）+ 10s 预算；`_api_health_check` 用模块级非阻塞锁单飞。
+- **参数规则**：`health.py` 纯规则（零 `app.*`/`apscheduler` 依赖，解析器注入）。自动改值白名单仅四项纯数值参数（`delay_hours`→4、`strm_grace_minutes`→30、`auto_retry_limit`→3、`upload_batch_size`→`max(1, min(200, upload_max_per_window))` 仅当 batch>window>0）；开关与路径一律 `fix=None`。`strm_dir` 冲突检查覆盖任一映射的 `src`/`dest`，共用 `strm_dir` 仅在双方都开 `copy_sidecars` 时判严重；`source_scan_cron` 始终校验，关闭源扫描时非法降为 notice。
+- **事件流**：`retire` 不再删除该 key 历史，改为补写 `done`；清理成功写 `cleaned`；`_add_ignore_rule` 单点写 `ignore`（避免两端点重复）；`_note` 给 fail 事件带 reason detail。保留改为「每 key 20 条 + 30 天窗口」（`prune_events`，新增 `idx_events_at`），`_scheduled_sync` 每 24h 节流裁剪。`recent_events` 按主键倒序键集分页。
+- **看板**：五段流转条（已完成不可点击）、自检摘要卡、异常汇总区（全正常不渲染）；`tabStateQuery` 统一 `fetchTabItems`/`goToPage` 的 state 计算并清空未请求分页桶；failed 三子块 v-if 叠加过滤条件；手动点 Tab 清空过滤。`最近动态` 只读列表首屏 20 条、加载更多、动作中文标签，不参与 5s 轮询重置。
+- **存量缺陷**：`Page.vue` 补传扫描改 POST；`/status` 增 `enabled`/`listen_transfer`；Webhook 可见性增 rejected/unrecognized/route_failed 并加 `webhookIssueActive`（总开关与 webhook 闸门开启时才告警）；补显 `cd2_backoff_remaining`。
