@@ -220,11 +220,30 @@ def test_pair_functions_manage_active_tab_index():
 
 
 def test_empty_state_and_tab_bar_preserved():
-    """空态提示保留；Tab 条带 show-arrows 处理移动端溢出。"""
+    """空态提示保留；Tab 条在 PC 端显示左右滚动箭头，手机端直接左右滑动。"""
     cfg = _vue_text("Config.vue")
     assert "暂未配置任何目录映射" in cfg
-    assert '<v-tabs v-model="activePairIndex" color="primary" density="compact" grow show-arrows' in cfg
+    tabs_line = next(l for l in cfg.splitlines() if "<v-tabs v-model=\"activePairIndex\"" in l)
+    assert 'show-arrows="always"' in tabs_line
+    assert "mapping-tabs" in tabs_line
+    assert " grow" not in tabs_line
+    # 手机端隐藏箭头，直接左右滑动
+    assert ".mapping-tabs :deep(.v-slide-group__prev)" in cfg
+    assert ".mapping-tabs :deep(.v-slide-group__next)" in cfg
     assert "const activePairIndex = ref(0)" in cfg
+
+
+def test_tab_label_uses_pair_name_with_fallback():
+    """Tab 名称优先显示「任务备注名称」（pair.name），留空时回退到序号占位。"""
+    cfg = _vue_text("Config.vue")
+    assert "{{ pairTabLabel(pair, idx) }}" in cfg
+    fn = cfg[cfg.index("function pairTabLabel(pair, idx)"):]
+    fn = fn[:fn.index("\n}\n")]
+    assert "String((pair && pair.name) || '').trim()" in fn
+    assert "映射任务 #${idx + 1}" in fn
+    # 长名称省略，避免撑爆 Tab 条
+    assert ".pair-tab-label" in cfg
+    assert "text-overflow: ellipsis" in cfg
 
 
 def test_window_item_carries_value_for_tab_linkage():

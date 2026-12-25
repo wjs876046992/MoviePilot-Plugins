@@ -29,119 +29,120 @@ const _hoisted_17 = {
   key: 0,
   class: "mb-4"
 };
-const _hoisted_18 = { class: "pair-card radius-lg pa-4" };
-const _hoisted_19 = { class: "d-flex align-center justify-space-between mb-3" };
-const _hoisted_20 = { class: "font-weight-bold text-body-2 text-primary" };
-const _hoisted_21 = {
+const _hoisted_18 = { class: "pair-tab-label" };
+const _hoisted_19 = { class: "pair-card radius-lg pa-4" };
+const _hoisted_20 = { class: "d-flex align-center justify-space-between mb-3" };
+const _hoisted_21 = { class: "font-weight-bold text-body-2 text-primary" };
+const _hoisted_22 = {
   key: 0,
   class: "text-caption text-medium-emphasis mt-1"
 };
-const _hoisted_22 = {
-  key: 1,
-  class: "text-caption text-warning d-flex align-center mt-1"
-};
 const _hoisted_23 = {
-  key: 2,
+  key: 1,
   class: "text-caption text-warning d-flex align-center mt-1"
 };
 const _hoisted_24 = {
-  key: 3,
-  class: "text-caption text-medium-emphasis mt-1"
+  key: 2,
+  class: "text-caption text-warning d-flex align-center mt-1"
 };
 const _hoisted_25 = {
-  key: 0,
+  key: 3,
   class: "text-caption text-medium-emphasis mt-1"
 };
 const _hoisted_26 = {
-  key: 1,
-  class: "text-caption text-warning d-flex align-center mt-1"
+  key: 0,
+  class: "text-caption text-medium-emphasis mt-1"
 };
 const _hoisted_27 = {
-  key: 2,
+  key: 1,
   class: "text-caption text-warning d-flex align-center mt-1"
 };
 const _hoisted_28 = {
-  key: 3,
+  key: 2,
   class: "text-caption text-warning d-flex align-center mt-1"
 };
 const _hoisted_29 = {
-  key: 4,
+  key: 3,
   class: "text-caption text-warning d-flex align-center mt-1"
 };
 const _hoisted_30 = {
+  key: 4,
+  class: "text-caption text-warning d-flex align-center mt-1"
+};
+const _hoisted_31 = {
   key: 5,
   class: "text-caption text-medium-emphasis mt-1"
 };
-const _hoisted_31 = {
+const _hoisted_32 = {
   key: 0,
   class: "text-warning mt-1"
 };
-const _hoisted_32 = {
+const _hoisted_33 = {
   key: 1,
   class: "empty-hint-box text-center py-6 radius-lg mb-4 text-caption text-disabled"
 };
-const _hoisted_33 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
-const _hoisted_34 = { class: "settings-group-card radius-lg overflow-hidden pa-4 mb-4" };
-const _hoisted_35 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
-const _hoisted_36 = { class: "settings-group-card radius-lg overflow-hidden pa-4 mb-4" };
-const _hoisted_37 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-2" };
-const _hoisted_38 = {
+const _hoisted_34 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
+const _hoisted_35 = { class: "settings-group-card radius-lg overflow-hidden pa-4 mb-4" };
+const _hoisted_36 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
+const _hoisted_37 = { class: "settings-group-card radius-lg overflow-hidden pa-4 mb-4" };
+const _hoisted_38 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-2" };
+const _hoisted_39 = {
   key: 1,
   class: "text-caption text-medium-emphasis row-pad-x pb-2"
 };
-const _hoisted_39 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
-const _hoisted_40 = { class: "settings-group-card radius-lg overflow-hidden pa-4" };
-const _hoisted_41 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
-const _hoisted_42 = { class: "settings-group-card radius-lg overflow-hidden" };
-const _hoisted_43 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
-const _hoisted_44 = {
+const _hoisted_40 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2" };
+const _hoisted_41 = { class: "settings-group-card radius-lg overflow-hidden pa-4" };
+const _hoisted_42 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
+const _hoisted_43 = { class: "settings-group-card radius-lg overflow-hidden" };
+const _hoisted_44 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
+const _hoisted_45 = {
   key: 0,
   class: "row-pad-x py-2 batch-bar"
 };
-const _hoisted_45 = { class: "d-flex align-center flex-wrap ga-2" };
-const _hoisted_46 = { class: "text-caption text-medium-emphasis" };
-const _hoisted_47 = {
+const _hoisted_46 = { class: "d-flex align-center flex-wrap ga-2" };
+const _hoisted_47 = { class: "text-caption text-medium-emphasis" };
+const _hoisted_48 = {
   key: 0,
   class: "text-caption text-warning font-weight-medium mt-1"
 };
-const _hoisted_48 = { class: "row-pad-x py-3" };
-const _hoisted_49 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
-const _hoisted_50 = {
+const _hoisted_49 = { class: "row-pad-x py-3" };
+const _hoisted_50 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
+const _hoisted_51 = {
   key: 2,
   class: "dep-split radius-sm mb-3"
 };
-const _hoisted_51 = { class: "dep-split-row" };
 const _hoisted_52 = { class: "dep-split-row" };
-const _hoisted_53 = { class: "settings-group-card radius-lg overflow-hidden" };
-const _hoisted_54 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
-const _hoisted_55 = {
+const _hoisted_53 = { class: "dep-split-row" };
+const _hoisted_54 = { class: "settings-group-card radius-lg overflow-hidden" };
+const _hoisted_55 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
+const _hoisted_56 = {
   key: 0,
   class: "setting-row setting-row-stacked row-pad-x py-3 border-b"
 };
-const _hoisted_56 = {
+const _hoisted_57 = {
   key: 0,
   class: "text-caption text-success mt-1"
 };
-const _hoisted_57 = {
+const _hoisted_58 = {
   key: 1,
   class: "text-caption text-medium-emphasis mt-1"
 };
-const _hoisted_58 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
-const _hoisted_59 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
-const _hoisted_60 = {
+const _hoisted_59 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
+const _hoisted_60 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
+const _hoisted_61 = {
   key: 1,
   class: "setting-row setting-row-stacked row-pad-x py-3 border-b"
 };
-const _hoisted_61 = {
+const _hoisted_62 = {
   key: 0,
   class: "text-caption text-success mt-1"
 };
-const _hoisted_62 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3" };
-const _hoisted_63 = { class: "settings-group-card radius-lg overflow-hidden mt-4" };
-const _hoisted_64 = { class: "setting-row setting-row-stacked row-pad-x py-3" };
-const _hoisted_65 = { class: "text-caption text-primary mt-1" };
-const _hoisted_66 = { class: "wrap-anywhere" };
+const _hoisted_63 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3" };
+const _hoisted_64 = { class: "settings-group-card radius-lg overflow-hidden mt-4" };
+const _hoisted_65 = { class: "setting-row setting-row-stacked row-pad-x py-3" };
+const _hoisted_66 = { class: "text-caption text-primary mt-1" };
 const _hoisted_67 = { class: "wrap-anywhere" };
+const _hoisted_68 = { class: "wrap-anywhere" };
 const {ref,computed,watch,onMounted} = await importShared('vue');
 
 
@@ -321,6 +322,12 @@ const rateConfigWarnings = computed(() => {
 });
 
 // 目录映射新增与限流换算无关，以下是原有逻辑
+
+// Tab 名称优先使用「任务备注名称」，留空时回退到序号占位
+function pairTabLabel(pair, idx) {
+  const name = String((pair && pair.name) || '').trim();
+  return name || `映射任务 #${idx + 1}`
+}
 
 function addPair() {
   config.value.sync_pairs.push({
@@ -925,9 +932,8 @@ return (_ctx, _cache) => {
                     "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => ((activePairIndex).value = $event)),
                     color: "primary",
                     density: "compact",
-                    grow: "",
-                    "show-arrows": "",
-                    class: "mb-2"
+                    "show-arrows": "always",
+                    class: "mb-2 mapping-tabs"
                   }, {
                     default: _withCtx(() => [
                       (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(config.value.sync_pairs, (pair, idx) => {
@@ -936,7 +942,7 @@ return (_ctx, _cache) => {
                           value: idx
                         }, {
                           default: _withCtx(() => [
-                            _createTextVNode("映射任务 #" + _toDisplayString(idx + 1), 1)
+                            _createElementVNode("span", _hoisted_18, _toDisplayString(pairTabLabel(pair, idx)), 1)
                           ]),
                           _: 2
                         }, 1032, ["value"]))
@@ -955,9 +961,9 @@ return (_ctx, _cache) => {
                           value: idx
                         }, {
                           default: _withCtx(() => [
-                            _createElementVNode("div", _hoisted_18, [
-                              _createElementVNode("div", _hoisted_19, [
-                                _createElementVNode("span", _hoisted_20, "映射任务 #" + _toDisplayString(idx + 1), 1),
+                            _createElementVNode("div", _hoisted_19, [
+                              _createElementVNode("div", _hoisted_20, [
+                                _createElementVNode("span", _hoisted_21, "映射任务 #" + _toDisplayString(idx + 1), 1),
                                 _createVNode(_component_v_btn, {
                                   icon: "",
                                   size: "x-small",
@@ -1082,9 +1088,9 @@ return (_ctx, _cache) => {
                                         color: "primary"
                                       }, null, 8, ["modelValue", "onUpdate:modelValue"]),
                                       (!pair.cleanup_source)
-                                        ? (_openBlock(), _createElementBlock("div", _hoisted_21, " 关闭时不删除任何源文件。 "))
+                                        ? (_openBlock(), _createElementBlock("div", _hoisted_22, " 关闭时不删除任何源文件。 "))
                                         : (!(pair.src || '').trim())
-                                          ? (_openBlock(), _createElementBlock("div", _hoisted_22, [
+                                          ? (_openBlock(), _createElementBlock("div", _hoisted_23, [
                                               _createVNode(_component_v_icon, {
                                                 size: "14",
                                                 color: "warning",
@@ -1098,7 +1104,7 @@ return (_ctx, _cache) => {
                                               _cache[63] || (_cache[63] = _createElementVNode("span", null, "未填写本地源目录，清理配置无效，不会删除任何文件。", -1))
                                             ]))
                                           : (!(pair.strm_dir || '').trim())
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_23, [
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_24, [
                                                 _createVNode(_component_v_icon, {
                                                   size: "14",
                                                   color: "warning",
@@ -1111,7 +1117,7 @@ return (_ctx, _cache) => {
                                                 }),
                                                 _cache[65] || (_cache[65] = _createElementVNode("span", null, "未配置 strm 目录，清理不会生效。", -1))
                                               ]))
-                                            : (_openBlock(), _createElementBlock("div", _hoisted_24, " 确认该目录下所有视频的 .strm 已生成后，删除视频、字幕、nfo、图片等全部源文件；跳过原因记录在插件日志。 "))
+                                            : (_openBlock(), _createElementBlock("div", _hoisted_25, " 确认该目录下所有视频的 .strm 已生成后，删除视频、字幕、nfo、图片等全部源文件；跳过原因记录在插件日志。 "))
                                     ]),
                                     _: 2
                                   }, 1024),
@@ -1126,9 +1132,9 @@ return (_ctx, _cache) => {
                                         color: "primary"
                                       }, null, 8, ["modelValue", "onUpdate:modelValue"]),
                                       (!pair.copy_sidecars)
-                                        ? (_openBlock(), _createElementBlock("div", _hoisted_25, " 关闭时不会复制刮削产生的图片、nfo 与字幕到 strm 目录。 "))
+                                        ? (_openBlock(), _createElementBlock("div", _hoisted_26, " 关闭时不会复制刮削产生的图片、nfo 与字幕到 strm 目录。 "))
                                         : (!(pair.src || '').trim())
-                                          ? (_openBlock(), _createElementBlock("div", _hoisted_26, [
+                                          ? (_openBlock(), _createElementBlock("div", _hoisted_27, [
                                               _createVNode(_component_v_icon, {
                                                 size: "14",
                                                 color: "warning",
@@ -1142,7 +1148,7 @@ return (_ctx, _cache) => {
                                               _cache[67] || (_cache[67] = _createElementVNode("span", null, "已开启，但未填写本地源目录，不会复制任何文件。", -1))
                                             ]))
                                           : (!(pair.strm_dir || '').trim())
-                                            ? (_openBlock(), _createElementBlock("div", _hoisted_27, [
+                                            ? (_openBlock(), _createElementBlock("div", _hoisted_28, [
                                                 _createVNode(_component_v_icon, {
                                                   size: "14",
                                                   color: "warning",
@@ -1156,7 +1162,7 @@ return (_ctx, _cache) => {
                                                 _cache[69] || (_cache[69] = _createElementVNode("span", null, "已开启，但未配置 strm 目录，复制不会生效。", -1))
                                               ]))
                                             : (!config.value.source_scan_enabled)
-                                              ? (_openBlock(), _createElementBlock("div", _hoisted_28, [
+                                              ? (_openBlock(), _createElementBlock("div", _hoisted_29, [
                                                   _createVNode(_component_v_icon, {
                                                     size: "14",
                                                     color: "warning",
@@ -1170,7 +1176,7 @@ return (_ctx, _cache) => {
                                                   _cache[71] || (_cache[71] = _createElementVNode("span", null, "已开启，但「源端扫描入库」已关闭：复制跟随源端扫描执行，因此当前不会运行。", -1))
                                                 ]))
                                               : (sidecarPathOverlapReason(pair))
-                                                ? (_openBlock(), _createElementBlock("div", _hoisted_29, [
+                                                ? (_openBlock(), _createElementBlock("div", _hoisted_30, [
                                                     _createVNode(_component_v_icon, {
                                                       size: "14",
                                                       color: "warning",
@@ -1183,10 +1189,10 @@ return (_ctx, _cache) => {
                                                     }),
                                                     _createElementVNode("span", null, _toDisplayString(sidecarPathOverlapReason(pair)) + "，复制会被跳过。", 1)
                                                   ]))
-                                                : (_openBlock(), _createElementBlock("div", _hoisted_30, [
+                                                : (_openBlock(), _createElementBlock("div", _hoisted_31, [
                                                     _cache[73] || (_cache[73] = _createTextVNode(" 已启用：跟随源端扫描，把上方全局扩展名对应的文件按相对路径复制到 strm 目录，首次从当天 0 点开始，只增改不删除；失败会在下一轮重试，结果查看插件日志。 ", -1)),
                                                     (pair.cleanup_source)
-                                                      ? (_openBlock(), _createElementBlock("div", _hoisted_31, " 提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮伴生文件复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。 "))
+                                                      ? (_openBlock(), _createElementBlock("div", _hoisted_32, " 提示：本映射同时开启了「确认成功后删除源文件」。清理会在确认上传成功后删除源目录中的 nfo、图片和字幕，可能早于下一轮伴生文件复制执行，导致伴生文件未复制到 strm 目录；建议只开其中一项。 "))
                                                       : _createCommentVNode("", true)
                                                   ]))
                                     ]),
@@ -1204,8 +1210,8 @@ return (_ctx, _cache) => {
                     _: 1
                   }, 8, ["modelValue"])
                 ]))
-              : (_openBlock(), _createElementBlock("div", _hoisted_32, " 暂未配置任何目录映射，点击上方按钮添加你的本地媒体目录与 CD2 挂载路径 ")),
-            _createElementVNode("div", _hoisted_33, [
+              : (_openBlock(), _createElementBlock("div", _hoisted_33, " 暂未配置任何目录映射，点击上方按钮添加你的本地媒体目录与 CD2 挂载路径 ")),
+            _createElementVNode("div", _hoisted_34, [
               _createVNode(_component_v_icon, {
                 size: "18",
                 color: "primary",
@@ -1218,7 +1224,7 @@ return (_ctx, _cache) => {
               }),
               _cache[75] || (_cache[75] = _createTextVNode(" 入库冷却缓冲与调度 ", -1))
             ]),
-            _createElementVNode("div", _hoisted_34, [
+            _createElementVNode("div", _hoisted_35, [
               _createVNode(_component_v_row, { density: "comfortable" }, {
                 default: _withCtx(() => [
                   _createVNode(_component_v_col, { cols: "12" }, {
@@ -1261,7 +1267,7 @@ return (_ctx, _cache) => {
                 _: 1
               })
             ]),
-            _createElementVNode("div", _hoisted_35, [
+            _createElementVNode("div", _hoisted_36, [
               _createVNode(_component_v_icon, {
                 size: "18",
                 color: "primary",
@@ -1274,8 +1280,8 @@ return (_ctx, _cache) => {
               }),
               _cache[79] || (_cache[79] = _createTextVNode(" 上传失败自动重试 ", -1))
             ]),
-            _createElementVNode("div", _hoisted_36, [
-              _createElementVNode("div", _hoisted_37, [
+            _createElementVNode("div", _hoisted_37, [
+              _createElementVNode("div", _hoisted_38, [
                 _cache[80] || (_cache[80] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "上传失败自动重试"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "传不上去的文件最多自动重试 N 次，仍失败就停下来单独告警，等你人工处理")
@@ -1323,14 +1329,14 @@ return (_ctx, _cache) => {
                   }))
                 : _createCommentVNode("", true),
               (!config.value.auto_retry_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_38, [...(_cache[82] || (_cache[82] = [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_39, [...(_cache[82] || (_cache[82] = [
                     _createTextVNode(" 当前", -1),
                     _createElementVNode("b", null, "未开启", -1),
                     _createTextVNode("：失败的文件会一直自动重试，不会停下来单独告警。开启后可按次数设上限。 ", -1)
                   ]))]))
                 : _createCommentVNode("", true)
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_39, [
+            _withDirectives(_createElementVNode("div", _hoisted_40, [
               _createVNode(_component_v_icon, {
                 size: "18",
                 color: "primary",
@@ -1345,7 +1351,7 @@ return (_ctx, _cache) => {
             ], 512), [
               [_vShow, showAdvanced.value]
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_40, [
+            _withDirectives(_createElementVNode("div", _hoisted_41, [
               _createVNode(_component_v_row, { density: "compact" }, {
                 default: _withCtx(() => [
                   _createVNode(_component_v_col, {
@@ -1422,7 +1428,7 @@ return (_ctx, _cache) => {
             ], 512), [
               [_vShow, showAdvanced.value]
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_41, [
+            _withDirectives(_createElementVNode("div", _hoisted_42, [
               _createVNode(_component_v_icon, {
                 size: "18",
                 color: "primary",
@@ -1456,8 +1462,8 @@ return (_ctx, _cache) => {
             }, 512), [
               [_vShow, showAdvanced.value]
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_42, [
-              _createElementVNode("div", _hoisted_43, [
+            _withDirectives(_createElementVNode("div", _hoisted_43, [
+              _createElementVNode("div", _hoisted_44, [
                 _cache[92] || (_cache[92] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用上传限流"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, "按时间窗口限制上传文件数，防止小文件高频上传触发 115 风控")
@@ -1472,8 +1478,8 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               (config.value.rate_limit_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_44, [
-                    _createElementVNode("div", _hoisted_45, [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_45, [
+                    _createElementVNode("div", _hoisted_46, [
                       _createVNode(_component_v_chip, {
                         size: "small",
                         color: "primary",
@@ -1494,10 +1500,10 @@ return (_ctx, _cache) => {
                         ]),
                         _: 1
                       }),
-                      _createElementVNode("span", _hoisted_46, " 即每 " + _toDisplayString(windowHumanText.value) + " 最多上传 " + _toDisplayString(config.value.upload_max_per_window || 0) + " 个文件 ", 1)
+                      _createElementVNode("span", _hoisted_47, " 即每 " + _toDisplayString(windowHumanText.value) + " 最多上传 " + _toDisplayString(config.value.upload_max_per_window || 0) + " 个文件 ", 1)
                     ]),
                     (rateConfigWarnings.value.length)
-                      ? (_openBlock(), _createElementBlock("div", _hoisted_47, [
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_48, [
                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(rateConfigWarnings.value, (w, i) => {
                             return (_openBlock(), _createElementBlock("div", { key: i }, "⚠️ " + _toDisplayString(w), 1))
                           }), 128))
@@ -1505,7 +1511,7 @@ return (_ctx, _cache) => {
                       : _createCommentVNode("", true)
                   ]))
                 : _createCommentVNode("", true),
-              _createElementVNode("div", _hoisted_48, [
+              _createElementVNode("div", _hoisted_49, [
                 _createVNode(_component_v_row, { density: "compact" }, {
                   default: _withCtx(() => [
                     _createVNode(_component_v_col, {
@@ -1630,7 +1636,7 @@ return (_ctx, _cache) => {
             ], 512), [
               [_vShow, showAdvanced.value]
             ]),
-            _createElementVNode("div", _hoisted_49, [
+            _createElementVNode("div", _hoisted_50, [
               _createVNode(_component_v_icon, {
                 size: "18",
                 color: "warning",
@@ -1685,8 +1691,8 @@ return (_ctx, _cache) => {
               _: 1
             }),
             (config.value.strm_generator !== 'external')
-              ? _withDirectives((_openBlock(), _createElementBlock("div", _hoisted_50, [
-                  _createElementVNode("div", _hoisted_51, [
+              ? _withDirectives((_openBlock(), _createElementBlock("div", _hoisted_51, [
+                  _createElementVNode("div", _hoisted_52, [
                     _createVNode(_component_v_chip, {
                       size: "x-small",
                       color: "success",
@@ -1704,7 +1710,7 @@ return (_ctx, _cache) => {
                       _createTextVNode("、状态通知 ")
                     ], -1))
                   ]),
-                  _createElementVNode("div", _hoisted_52, [
+                  _createElementVNode("div", _hoisted_53, [
                     _createVNode(_component_v_chip, {
                       size: "x-small",
                       color: "info",
@@ -1758,8 +1764,8 @@ return (_ctx, _cache) => {
                   [_vShow, showAdvanced.value]
                 ])
               : _createCommentVNode("", true),
-            _createElementVNode("div", _hoisted_53, [
-              _createElementVNode("div", _hoisted_54, [
+            _createElementVNode("div", _hoisted_54, [
+              _createElementVNode("div", _hoisted_55, [
                 _cache[109] || (_cache[109] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "启用 strm 交叉验证"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 关闭后不再因等不到 .strm 判疑似，已有的观察条目结清为已同步； 本地仍检查 .strm 是否存在（供「确认后清理源文件」和重传结果确认使用） ")
@@ -1774,7 +1780,7 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               (config.value.strm_check_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_55, [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_56, [
                     _cache[110] || (_cache[110] = _createElementVNode("div", null, [
                       _createElementVNode("div", { class: "font-weight-bold text-body-2" }, ".strm 生成方式"),
                       _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 决定「谁来生成 .strm」：选外部工具时由你指定的外部工具负责生成，本插件只检查结果，不检测也不命令 P115StrmHelper ")
@@ -1792,11 +1798,11 @@ return (_ctx, _cache) => {
                       "hide-details": ""
                     }, null, 8, ["modelValue"]),
                     (config.value.strm_generator === 'external')
-                      ? (_openBlock(), _createElementBlock("div", _hoisted_56, " 已选外部工具生成：.strm 出现后自动解除观察，不显示「助手未运行」告警，也不显示「先尝试生成 strm」按钮。 "))
-                      : (_openBlock(), _createElementBlock("div", _hoisted_57, " 已选 P115StrmHelper：支持看板「先尝试生成 strm」补生成与助手未运行提醒（需助手已安装并启用）。 "))
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_57, " 已选外部工具生成：.strm 出现后自动解除观察，不显示「助手未运行」告警，也不显示「先尝试生成 strm」按钮。 "))
+                      : (_openBlock(), _createElementBlock("div", _hoisted_58, " 已选 P115StrmHelper：支持看板「先尝试生成 strm」补生成与助手未运行提醒（需助手已安装并启用）。 "))
                   ]))
                 : _createCommentVNode("", true),
-              _createElementVNode("div", _hoisted_58, [
+              _createElementVNode("div", _hoisted_59, [
                 _cache[111] || (_cache[111] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "观察宽限期（分钟）"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
@@ -1818,7 +1824,7 @@ return (_ctx, _cache) => {
                   "hide-details": ""
                 }, null, 8, ["modelValue"])
               ]),
-              _createElementVNode("div", _hoisted_59, [
+              _createElementVNode("div", _hoisted_60, [
                 _cache[112] || (_cache[112] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "上传中文件不判疑似（查询 CD2 队列）"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
@@ -1840,7 +1846,7 @@ return (_ctx, _cache) => {
                 }, null, 8, ["modelValue"])
               ]),
               (config.value.cd2_query_enabled)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_60, [
+                ? (_openBlock(), _createElementBlock("div", _hoisted_61, [
                     _cache[115] || (_cache[115] = _createElementVNode("div", null, [
                       _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "CD2 API 地址与 Token"),
                       _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, [
@@ -1898,11 +1904,11 @@ return (_ctx, _cache) => {
                       _: 1
                     }),
                     (config.value.cd2_api_token_set && !config.value.cd2_api_token)
-                      ? (_openBlock(), _createElementBlock("div", _hoisted_61, " 已保存 Token（出于安全不回显）。留空保存＝保持不变；如需清除请填入一个空格再删掉后保存。 "))
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_62, " 已保存 Token（出于安全不回显）。留空保存＝保持不变；如需清除请填入一个空格再删掉后保存。 "))
                       : _createCommentVNode("", true)
                   ]))
                 : _createCommentVNode("", true),
-              _createElementVNode("div", _hoisted_62, [
+              _createElementVNode("div", _hoisted_63, [
                 _cache[116] || (_cache[116] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "当前状态"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 处于观察期的文件数会在看板顶部提示，疑似异常清单在独立的「strm 疑似异常」标签页内。 ")
@@ -1919,8 +1925,8 @@ return (_ctx, _cache) => {
                 })
               ])
             ]),
-            _withDirectives(_createElementVNode("div", _hoisted_63, [
-              _createElementVNode("div", _hoisted_64, [
+            _withDirectives(_createElementVNode("div", _hoisted_64, [
+              _createElementVNode("div", _hoisted_65, [
                 _cache[122] || (_cache[122] = _createElementVNode("div", null, [
                   _createElementVNode("div", { class: "font-weight-bold text-body-2" }, "未解决疑似异常催办提醒"),
                   _createElementVNode("div", { class: "text-caption text-medium-emphasis" }, " 当存在未解决的疑似上传异常时，定期在指定时段重新推送通知提醒（带快捷操作按钮），避免通知被新消息顶掉后遗忘。 填 0 表示仅在首次发现时提醒一次；默认每 2 小时提醒一次。 ")
@@ -1995,13 +2001,13 @@ return (_ctx, _cache) => {
                   ]),
                   _: 1
                 }),
-                _createElementVNode("div", _hoisted_65, [
+                _createElementVNode("div", _hoisted_66, [
                   (config.value.strm_suspect_remind_hours > 0)
                     ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
                         _cache[120] || (_cache[120] = _createTextVNode(" 当前设置：每天 ", -1)),
-                        _createElementVNode("code", _hoisted_66, _toDisplayString(config.value.strm_suspect_remind_start_hour) + ":00", 1),
+                        _createElementVNode("code", _hoisted_67, _toDisplayString(config.value.strm_suspect_remind_start_hour) + ":00", 1),
                         _cache[121] || (_cache[121] = _createTextVNode(" 至 ", -1)),
-                        _createElementVNode("code", _hoisted_67, _toDisplayString(config.value.strm_suspect_remind_end_hour) + ":00", 1),
+                        _createElementVNode("code", _hoisted_68, _toDisplayString(config.value.strm_suspect_remind_end_hour) + ":00", 1),
                         _createTextVNode("， 每 " + _toDisplayString(config.value.strm_suspect_remind_hours) + " 小时催办一次（其余时间免打扰） ", 1)
                       ], 64))
                     : (_openBlock(), _createElementBlock(_Fragment, { key: 1 }, [
@@ -2071,6 +2077,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-1ed0e088"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-3d4a4583"]]);
 
 export { Config as default };

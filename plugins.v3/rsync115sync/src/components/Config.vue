@@ -262,8 +262,10 @@
 
         <div v-if="config.sync_pairs.length" class="mb-4">
           <!-- Tab + 左右滑动切换：一次只显示一个映射卡片，映射多时不再长滚动 -->
-          <v-tabs v-model="activePairIndex" color="primary" density="compact" grow show-arrows class="mb-2">
-            <v-tab v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">映射任务 #{{ idx + 1 }}</v-tab>
+          <v-tabs v-model="activePairIndex" color="primary" density="compact" show-arrows="always" class="mb-2 mapping-tabs">
+            <v-tab v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">
+              <span class="pair-tab-label">{{ pairTabLabel(pair, idx) }}</span>
+            </v-tab>
           </v-tabs>
           <v-window v-model="activePairIndex">
             <v-window-item v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">
@@ -1026,6 +1028,12 @@ const rateConfigWarnings = computed(() => {
 
 // 目录映射新增与限流换算无关，以下是原有逻辑
 
+// Tab 名称优先使用「任务备注名称」，留空时回退到序号占位
+function pairTabLabel(pair, idx) {
+  const name = String((pair && pair.name) || '').trim()
+  return name || `映射任务 #${idx + 1}`
+}
+
 function addPair() {
   config.value.sync_pairs.push({
     name: '',
@@ -1427,6 +1435,15 @@ onMounted(() => {
   background: rgba(var(--v-theme-on-surface), 0.02);
   border: 1px solid rgba(var(--v-theme-on-surface), 0.07);
 }
+/* 映射 Tab 名称过长时省略，避免撑爆 Tab 条 */
+.pair-tab-label {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .empty-hint-box {
   border: 1px dashed rgba(var(--v-theme-on-surface), 0.16);
 }
@@ -1551,6 +1568,15 @@ onMounted(() => {
      标题栏宽度已经很紧（标题 + 徽标 + 开关 + 关闭按钮），
      文字标签在这里是第一个该让位的东西 —— 开关本身仍带 title 属性。 */
   .adv-label {
+    display: none;
+  }
+  /* 映射 Tab 名称在窄屏更短一些，避免占满 Tab 条 */
+  .pair-tab-label {
+    max-width: 110px;
+  }
+  /* 手机端不显示左右箭头：直接左右滑动 Tab 条 / 卡片即可 */
+  .mapping-tabs :deep(.v-slide-group__prev),
+  .mapping-tabs :deep(.v-slide-group__next) {
     display: none;
   }
   /* 设置行：默认改为纵向排列，避免控件被挤出右边界 */
