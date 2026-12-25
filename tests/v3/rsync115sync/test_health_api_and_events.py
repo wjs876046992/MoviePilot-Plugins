@@ -1,0 +1,305 @@
+"""
+健康自检后端契约：事件表保留策略、凭据解析、探测线程池与端点接线。
+
+**不依赖 MoviePilot 后端**：store.py / health.py 用 importlib 直接加载，
+`__init__.py` 的端点接线用 AST 静态断言，可 `pytest --noconftest` 运行。
+"""
+
+import ast
+import importlib.util
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+
+def _plugin_dir():
+    for parent in Path(__file__).resolve().parents:
+        cand = parent / "plugins.v3" / "rsync115sync"
+        if (cand / "store.py").is_file():
+            return cand
+    raise RuntimeError("rsync115sync 源码目录未找到")
+
+
+PLUGIN_DIR = _plugin_dir()
+
+
+def _load_module(name, filename):
+    spec = importlib.util.spec_from_file_location(name, PLUGIN_DIR / filename)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault(name, mod)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+store_mod = _load_module("_rsync115sync_store_test", "store.py")
+health = _load_module("_rsync115sync_health_api_test", "health.py")
+
+INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+INIT_TREE = ast.parse(INIT_SRC)
+INIT_CLASS = next(n for n in INIT_TREE.body if isinstance(n, ast.ClassDef))
+
+
+def _method(name):
+    for m in INIT_CLASS.body:
+        if isinstance(m, ast.FunctionDef) and m.name == name:
+            return m
+    raise AssertionError(f"缺少方法 {name}")
+
+
+def _method_src(name):
+    return ast.unparse(_method(name))
+
+
+def _registered_endpoints():
+    out = {}
+    for node in ast.walk(INIT_TREE):
+        if not isinstance(node, ast.Dict):
+            continue
+        keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+        if "path" not in keys or "endpoint" not in keys:
+            continue
+        entry = {}
+        for k, v in zip(node.keys, node.values):
+            if isinstance(k, ast.Constant):
+                entry[k.value] = v
+        out[entry["path"].value if isinstance(entry["path"], ast.Constant) else "?"] = entry
+    return out
+
+
+# ---------------------------------------------------------------------------
+# store.py：事件保留与最近动态查询
+# ---------------------------------------------------------------------------
+
+
+def _store(tmp_path):
+    return store_mod.Store(tmp_path / "ledger.sqlite3")
+
+
+def test_retire_keeps_history_and_appends_done(tmp_path):
+    s = _store(tmp_path)
+    q = store_mod.LedgerMapping(s, store_mod.STATUS_CANDIDATE,
+                                events={"enqueued_at": "enqueue"})
+    q["TV:a.mkv"] = 1.0
+    assert q.retire("TV:a.mkv", synced_at=2.0) is True
+    events = s.events_of("TV:a.mkv")
+    assert [e["action"] for e in events] == ["done", "enqueue"]
+
+
+def test_prune_keeps_newest_20_per_key(tmp_path):
+    s = _store(tmp_path)
+    s.upsert("TV:a.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
+    for i in range(25):
+        s.log_event("TV:a.mkv", "enqueue", str(i))
+    removed = s.prune_events(max_age_secs=30 * 86400, keep_per_key=20)
+    assert removed == 5
+    assert len(s.events_of("TV:a.mkv", 999)) == 20
+
+
+def test_prune_drops_events_older_than_30_days(tmp_path):
+    s = _store(tmp_path)
+    s.upsert("TV:old.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
+    s.log_event("TV:old.mkv", "enqueue")
+    s._write("UPDATE events SET at = ? WHERE key = ?", (time.time() - 31 * 86400, "TV:old.mkv"))
+    removed = s.prune_events()
+    assert removed == 1
+    assert s.events_of("TV:old.mkv") == []
+
+
+def test_departed_key_events_remain_visible_within_window(tmp_path):
+    s = _store(tmp_path)
+    s.upsert("TV:gone.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
+    s.log_event("TV:gone.mkv", "enqueue")
+    s.log_event("TV:gone.mkv", "dequeue", "candidate")
+    s.delete("TV:gone.mkv")
+    assert s.prune_events() == 0
+    recent = s.recent_events(limit=10)
+    assert [r["action"] for r in recent] == ["dequeue", "enqueue"]
+
+
+def test_recent_events_keyset_pagination(tmp_path):
+    s = _store(tmp_path)
+    s.upsert("TV:a.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
+    for i in range(25):
+        s.log_event("TV:a.mkv", "step", str(i))
+    page1 = s.recent_events(limit=10)
+    assert len(page1) == 10
+    assert page1[0]["detail"] == "24"
+    page2 = s.recent_events(limit=10, before_id=page1[-1]["id"])
+    assert len(page2) == 10
+    assert page2[0]["detail"] == "14"
+    assert all(r["id"] < page1[-1]["id"] for r in page2)
+
+
+def test_fail_event_carries_reason_detail(tmp_path):
+    s = _store(tmp_path)
+    q = store_mod.LedgerMapping(
+        s, store_mod.STATUS_FAILED, ts_field="verified_at",
+        extra_from_value={"reason": "fail_reason"},
+        events={"reason": "fail"})
+    q["TV:a.mkv"] = {"reason": "corrupt"}
+    events = s.events_of("TV:a.mkv")
+    assert [e["action"] for e in events] == ["fail"]
+    assert events[0]["detail"] == "corrupt"
+
+
+def test_trim_events_delegates_to_prune(tmp_path):
+    s = _store(tmp_path)
+    s.upsert("TV:a.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
+    for i in range(22):
+        s.log_event("TV:a.mkv", "enqueue", str(i))
+    assert s.trim_events(keep_per_key=20) == 2
+    assert isinstance(s.trim_events(keep_per_key=20), int)
+
+
+# ---------------------------------------------------------------------------
+# health.py：凭据三态与探测线程池
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_credentials_same_url_reuses_stored_token():
+    cfg = {"cd2_api_url": "http://192.168.1.8:19798/"}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["token"] == "secret"
+    assert creds["valid_scheme"] is True
+
+
+def test_resolve_credentials_changed_url_never_sends_stored_token():
+    cfg = {"cd2_api_url": "http://evil.example:19798"}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["token"] == ""
+    assert "Token" in creds["note"]
+
+
+def test_resolve_credentials_explicit_blank_clears_token():
+    cfg = {"cd2_api_url": "http://192.168.1.8:19798", "cd2_api_token": "   "}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["token"] == ""
+
+
+def test_resolve_credentials_new_token_used():
+    cfg = {"cd2_api_url": "http://192.168.1.8:19798", "cd2_api_token": " new-tok "}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["token"] == "new-tok"
+
+
+def test_resolve_credentials_rejects_non_http_scheme():
+    cfg = {"cd2_api_url": "ftp://192.168.1.8:19798", "cd2_api_token": "x"}
+    creds = health.resolve_cd2_credentials(cfg, "", "")
+    assert creds["valid_scheme"] is False
+
+
+def test_health_fs_pool_probes_ok_missing_and_timeout(tmp_path, monkeypatch):
+    good = tmp_path / "ok_dir"
+    good.mkdir()
+    missing = tmp_path / "nope"
+    slow = tmp_path / "slow_dir"
+    slow.mkdir()
+
+    real_path = health.os.path
+
+    class _SlowPath:
+        def __getattr__(self, name):
+            return getattr(real_path, name)
+
+        def exists(self, p):
+            if str(p) == str(slow):
+                time.sleep(0.25)
+                return True
+            return real_path.exists(p)
+
+    real_os = health.os
+    fake_os = types.SimpleNamespace(
+        path=_SlowPath(), access=lambda p, m: real_path.exists(p),
+        R_OK=real_os.R_OK, isdir=lambda p: real_path.isdir(p))
+    monkeypatch.setattr(health, "os", fake_os)
+
+    pool = health.HealthFsPool(workers=1)
+    result = pool.probe([str(good), str(missing), str(slow)], budget_secs=0.05)
+    assert result[str(good)] in ("ok", "timeout")
+    assert result[str(missing)] == "missing"
+    assert result[str(slow)] == "timeout"
+
+
+# ---------------------------------------------------------------------------
+# __init__.py：端点注册与只读边界（AST 静态断言）
+# ---------------------------------------------------------------------------
+
+
+def test_new_endpoints_registered_with_bear_auth():
+    eps = _registered_endpoints()
+    assert "/health_check" in eps
+    assert eps["/health_check"]["methods"].elts[0].value == "POST"
+    assert eps["/health_check"]["endpoint"].attr == "_api_health_check"
+    assert eps["/health_check"]["auth"].value == "bear"
+    assert "/health_summary" in eps
+    assert eps["/health_summary"]["methods"].elts[0].value == "GET"
+    assert eps["/health_summary"]["endpoint"].attr == "_api_health_summary"
+    assert "/events" in eps
+    assert eps["/events"]["methods"].elts[0].value == "GET"
+    assert eps["/events"]["endpoint"].attr == "_api_recent_events"
+    assert eps["/events"]["auth"].value == "bear"
+
+
+def test_health_check_endpoint_signature_is_plain_types():
+    m = _method("_api_health_check")
+    for arg in m.args.args:
+        if arg.arg == "self":
+            continue
+        assert arg.annotation is not None
+        text = ast.unparse(arg.annotation)
+        for forbidden in ("Event", "EventType", "ChainEventType"):
+            assert forbidden not in text
+
+
+def test_health_check_uses_direct_readonly_cd2_probes_and_redacts_token():
+    src = _method_src("_api_health_check")
+    assert "_cd2.fetch_mount_map" in src
+    assert "_cd2.fetch_product_version" in src
+    # 绝不走会写运行期缓存/退避的包装方法
+    for forbidden in ("_cd2_mount_map", "_cd2_uploads", "_cd2_note_failure",
+                      "_cd2_backoff_until", "_cd2_mount_cache"):
+        assert forbidden not in src, f"健康自检不得调用 {forbidden}"
+    assert ".replace(token, '***')" in src
+    assert "_HEALTH_RUN_LOCK" in src
+    assert "persist" in src
+    assert "save_data" in src and "health_summary" in src
+
+
+def test_recent_events_endpoint_clamps_and_degrades():
+    src = _method_src("_api_recent_events")
+    assert "recent_events" in src
+    assert "min(50" in src
+    assert "degraded" in src
+    summary_src = _method_src("_api_health_summary")
+    assert "get_data('health_summary')" in summary_src
+
+
+def test_ignore_event_written_once_in_helper_only():
+    helper = _method_src("_add_ignore_rule")
+    assert 'log_event' in helper and 'ignore' in helper
+    for endpoint in ("_api_add_ignore", "_api_strm_ignore"):
+        # _api_strm_ignore 在 strm_ops.py 中，__init__ 里没有时跳过
+        try:
+            src = _method_src(endpoint)
+        except AssertionError:
+            continue
+        assert "'ignore'" not in src or "log_event" not in src
+
+
+def test_scheduled_sync_runs_throttled_event_prune():
+    assert "_maybe_prune_events" in _method_src("_scheduled_sync")
+    helper = _method_src("_maybe_prune_events")
+    assert "86400" in helper
+    assert "prune_events" in helper
+
+
+def test_get_api_keeps_single_helper_mention():
+    # 注释会被 ast.unparse 丢弃，这里用原始源码切片核对（与
+    # test_helper_dependency_boundary 同一契约）。
+    start = INIT_SRC.index("    def get_api(self)")
+    end = INIT_SRC.index("    # ================= Webhook 入库运行态", start)
+    assert INIT_SRC[start:end].count("P115StrmHelper") == 1

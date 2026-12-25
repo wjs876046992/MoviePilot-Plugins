@@ -22,7 +22,11 @@ Pure rule engine for the plugin health check.
 
 from __future__ import annotations
 
+import os
 import posixpath
+import queue
+import threading
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 # ---------------------------------------------------------------------------
@@ -546,6 +550,108 @@ def evaluate_params(
     return items
 
 
+# ---------------------------------------------------------------------------
+# 运行时辅助（仍是纯标准库，便于 --noconftest 测试）
+# ---------------------------------------------------------------------------
+
+def resolve_cd2_credentials(config_cfg: Optional[Dict[str, Any]],
+                            stored_url: str,
+                            stored_token: str) -> Dict[str, Any]:
+    """按 Token 三态与地址绑定规则解析 CD2 探测凭据。
+
+    - `cd2_api_token` 键存在 → 用其值（空串/空白即用户明确无 Token）
+    - 键缺失 → 仅当解析后的地址与已存地址一致才沿用已存 Token；地址换了而
+      没填新 Token 时返回空 Token 并给出说明，绝不把已存 Token 发往新地址
+    - 地址必须以 http:// 或 https:// 开头
+
+    返回 `{url, token, note, valid_scheme}`。
+    """
+    cfg = config_cfg if isinstance(config_cfg, dict) else {}
+    raw_url = cfg.get("cd2_api_url")
+    url = str(raw_url).strip() if raw_url is not None and str(raw_url).strip() else str(stored_url or "").strip()
+    note = ""
+    if "cd2_api_token" in cfg:
+        token = str(cfg.get("cd2_api_token") or "").strip()
+    else:
+        norm_url = url.rstrip("/")
+        norm_stored = str(stored_url or "").strip().rstrip("/")
+        if norm_url and norm_url == norm_stored:
+            token = str(stored_token or "").strip()
+        elif norm_url:
+            token = ""
+            note = "已更换 CD2 地址，请为新地址显式填写 Token（不会把已存 Token 发往新地址）"
+        else:
+            token = ""
+    valid_scheme = url.lower().startswith("http://") or url.lower().startswith("https://")
+    return {"url": url, "token": token, "note": note, "valid_scheme": valid_scheme}
+
+
+class HealthFsPool:
+    """固定 N 个 daemon 工作线程的文件探测池（懒启动、永久复用）。
+
+    为什么不每次自检新建 `ThreadPoolExecutor`：FUSE 挂载卡死时线程会一直阻塞
+    在内核 D 状态，每次新建都会泄漏新的非 daemon 线程并拖住进程退出。固定
+    daemon 槽位把最坏泄漏封顶在 N 个，且不随调用次数增长。
+    """
+
+    def __init__(self, workers: int = 2):
+        self._workers = max(1, int(workers))
+        self._q: "queue.Queue" = queue.Queue()
+        self._started = False
+        self._start_lock = threading.Lock()
+
+    def _ensure_started(self) -> None:
+        with self._start_lock:
+            if self._started:
+                return
+            for i in range(self._workers):
+                t = threading.Thread(
+                    target=self._loop, name=f"rsync115sync-health-{i}", daemon=True)
+                t.start()
+            self._started = True
+
+    def _loop(self) -> None:
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            path, holder = item
+            try:
+                if not os.path.exists(path):
+                    holder["result"] = "missing"
+                elif not os.path.isdir(path):
+                    holder["result"] = "unreadable"
+                elif os.access(path, os.R_OK):
+                    holder["result"] = "ok"
+                else:
+                    holder["result"] = "unreadable"
+            except Exception:
+                holder["result"] = "unreadable"
+            finally:
+                holder["done"].set()
+
+    def probe(self, paths: Iterable[Any], budget_secs: float = 10.0) -> Dict[str, str]:
+        """并发探测一组路径，总预算 `budget_secs`；超时项返回 `'timeout'`。"""
+        self._ensure_started()
+        uniq: List[str] = []
+        for p in paths:
+            if isinstance(p, str) and p.strip() and p not in uniq:
+                uniq.append(p)
+        holders: Dict[str, Dict[str, Any]] = {}
+        for p in uniq:
+            holder = {"done": threading.Event(), "result": None}
+            holders[p] = holder
+            self._q.put((p, holder))
+        deadline = time.monotonic() + max(0.01, float(budget_secs))
+        out: Dict[str, str] = {}
+        for p, holder in holders.items():
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                holder["done"].wait(remaining)
+            out[p] = holder["result"] if holder["done"].is_set() and holder["result"] else "timeout"
+        return out
+
+
 __all__ = [
     "LEVEL_OK",
     "LEVEL_NOTICE",
@@ -567,4 +673,6 @@ __all__ = [
     "norm_path_segs",
     "is_same_or_child",
     "paths_overlap",
+    "resolve_cd2_credentials",
+    "HealthFsPool",
 ]

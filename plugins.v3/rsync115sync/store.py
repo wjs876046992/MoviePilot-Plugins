@@ -260,6 +260,7 @@ class Store:
                     detail TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_key ON events(key);
+                CREATE INDEX IF NOT EXISTS idx_events_at ON events(at);
 
                 -- 迁移标记与其它单值元数据
                 CREATE TABLE IF NOT EXISTS meta (
@@ -519,47 +520,51 @@ class Store:
             (key, time.time(), action, detail),
         )
 
-    def trim_events(self, keep_per_key: int = 20) -> int:
+    def prune_events(self, max_age_secs: float = 30 * 86400,
+                     keep_per_key: int = 20) -> int:
         """
-        把每个 key 的事件流水裁到最近 `keep_per_key` 条，返回删掉的行数。
+        事件流水有界保留：删除早于 `max_age_secs` 的记录，并把每个 key 裁到
+        最近 `keep_per_key` 条，返回删掉的行数（int，不是 bool）。
 
-        Keep only the newest `keep_per_key` events per key.
-
-        ⚠️ **为什么必须裁**：流水是只增不改的，而一个文件的"一生"里事件并不少
-        —— 实机一轮就有 97 条（88 条登记观察 + 9 条入队）。长期运行下这张表会
-        无限增长，且它**没有任何读取者**（`events_of` 目前只有测试在用），
-        等于纯占磁盘。
-        Bounded by design: the table is append-only and has no reader yet, so
-        unbounded growth would be pure disk cost.
-
-        按 key 而不是按总行数裁：某一天批量入队几千个文件把总量顶上去时，
-        按总量裁会**把别的文件的记录一并挤掉** —— 而你想查的往往正是那个冷门的
-        老文件。按 key 裁则每个文件都保留着最近的那几条。
-        Per-key rather than global: a bulk day would otherwise evict other files'
-        history, and the file you want to inspect is usually the rare old one.
-
-        失败返回 0、只记日志不抛：清理是维护动作，不该中断插件加载。
+        与旧 `trim_events` 的关键差别：**不再按「key 不在 files 表中」立即删除
+        离场记录**。同步完成的文件会从活跃台账移出（或落 done 终态），它的一生
+        轨迹要保留到时间窗口自然过期，才能让看板「最近动态」回答「这个文件后来
+        怎么样了」。长期运行不重载的实例由周期维护点每 24 小时节流调用一次。
         """
-        # ① 无主事件：台账行已经不在（同步成功后出队是最常见的路径）。
-        # ⚠️ 只按 key 裁是**不够**的 —— 每个成功同步的文件都会给它的 key 留下
-        # 若干条事件，随后那一行被删掉，事件却留了下来：日积月累是无上限的。
-        # 规则一句话：**事件的生命周期跟随台账行**。行没了，它的历史就没有
-        # 锚点也没有读者（`events_of` 是按 key 查的，而没有任何地方会去枚举
-        # 已离场的 key）。
-        # Orphans are the unbounded part: per-key trimming cannot see rows whose
-        # ledger entry is gone, and every successful sync leaves one behind.
+        cutoff = time.time() - float(max_age_secs)
         removed = self._write_count(
-            "DELETE FROM events WHERE key NOT IN (SELECT key FROM files)")
-        # ② 每个仍在跟踪的文件保留最近 N 条
+            "DELETE FROM events WHERE at < ?", (cutoff,))
         removed += self._write_count(
             "DELETE FROM events WHERE id NOT IN ("
             "  SELECT id FROM ("
             "    SELECT id, ROW_NUMBER() OVER ("
-            "      PARTITION BY key ORDER BY at DESC, id DESC) AS rn"
+            "      PARTITION BY key ORDER BY id DESC) AS rn"
             "    FROM events) WHERE rn <= ?)",
             (int(keep_per_key),),
         )
         return removed
+
+    def trim_events(self, keep_per_key: int = 20) -> int:
+        """兼容旧调用点：委托给 `prune_events`（30 天窗口 + 每 key 上限）。"""
+        return self.prune_events(max_age_secs=30 * 86400, keep_per_key=keep_per_key)
+
+    def recent_events(self, limit: int = 20,
+                      before_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        """按主键倒序读取最近事件（只读，供看板「最近动态」键集分页）。
+
+        `id` 是自增主键，`ORDER BY id DESC` 直接走主键倒序，不需要额外排序或
+        OFFSET；`before_id` 传入当前列表最旧一条的 id 即可取下一页更早记录。
+        """
+        n = max(1, int(limit))
+        if before_id is None:
+            rows = self._query(
+                "SELECT id, key, at, action, detail FROM events "
+                "ORDER BY id DESC LIMIT ?", (n,))
+        else:
+            rows = self._query(
+                "SELECT id, key, at, action, detail FROM events "
+                "WHERE id < ? ORDER BY id DESC LIMIT ?", (int(before_id), n))
+        return [dict(r) for r in rows]
 
     def events_of(self, key: str, limit: int = 50) -> List[Dict[str, Any]]:
         rows = self._query(
@@ -794,7 +799,10 @@ class LedgerMapping(MutableMapping):
             return
         action = self._events.get(self._event_key_of(value))
         if action:
-            self._ledger.log_event(key, action)
+            detail = ""
+            if action == "fail" and isinstance(value, dict):
+                detail = str(value.get("reason") or value.get("fail_reason") or "")[:200]
+            self._ledger.log_event(key, action, detail)
 
     def _event_key_of(self, value: Any) -> str:
         """把写入的值换算成 `events` 映射的键（标量一律算作"入队"）。"""
@@ -891,13 +899,8 @@ class LedgerMapping(MutableMapping):
             # 出口）—— 那是调用方的语义，不是替身能知道的。它给出的是"什么时候
             # 走的、从哪个队列"，配上前后两条日志里的原因就能串起来。
             #
-            # ⚠️ **可见窗口是"到下次插件加载为止"**：`trim_events` 会删掉台账行
-            # 已经不存在的事件（那正是大多数离场事件的下场）。这不是缺陷 ——
-            # 你要查"它怎么不见了"的时刻，恰恰是刚跑完一轮、还在看台账的时候；
-            # 而保留它到永远等于给每个同步成功的文件永久记账。
-            # The reason lives in the caller; the timestamp is recorded here so the
-            # timeline has no hole, and the surrounding log lines supply the why.
-            # Lifetime: this survives until the next plugin load (see trim_events).
+            # 离场事件保留在 30 天时间窗口内（见 prune_events），让「最近动态」
+            # 能回答"它怎么从列表里消失了"。
             self._ledger.log_event(key, "dequeue", self._status)
         if self._ledger is not None:
             self._ledger.delete(key)
@@ -946,11 +949,9 @@ class LedgerMapping(MutableMapping):
         **不建 `done` 视图**：十万级终态行不该载入内存，只通过 `page_by_status`
         按需读取。
 
-        事件流水一并清掉：文件的一生已经结束，可久存的事实由行上的
-        `synced_at` / `verified_at` 承载。此前 events 表靠"行被删 → 事件成孤儿 →
-        被 `trim_events` 裁掉"来收敛；终态留行之后那条收敛路径没有了，不清就会
-        随媒体库无界增长，而 `trim_events` 的按 key 窗口函数要在每次加载时
-        扫全表。
+        事件流水保留并补写一条 `done`：完成轨迹要让看板「最近动态」能看到，
+        由 `prune_events` 的 30 天时间窗口 + 每 key 20 条上限自然收敛，不再在
+        完成瞬间删除该 key 的全部历史。
         """
         with self._lock:
             if key not in self._cache:
@@ -958,7 +959,9 @@ class LedgerMapping(MutableMapping):
             self._cache.pop(key, None)
         if self._ledger is not None:
             self._ledger.upsert(key, STATUS_DONE, **fields)
-            self._ledger._write("DELETE FROM events WHERE key = ?", (key,))
+            # 完成不再抹掉历史：补写一条 done 事件，由 30 天窗口 + 每 key 20 条
+            # 上限自然收敛（见 prune_events）。写失败不抛，台账是辅助设施。
+            self._ledger.log_event(key, "done")
         return True
 
     def pop(self, key, *args):

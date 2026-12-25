@@ -11,12 +11,35 @@ codebase already uses — including the four that are easy to get subtly wrong
 而不是任何与存储有关的提示。
 """
 
+import importlib
+import importlib.util
+from pathlib import Path
+
 import pytest
 
-from app.plugins.rsync115sync.store import (
-    STATUS_CANDIDATE, STATUS_PENDING_VERIFY, STATUS_SUSPECT,
-    LedgerFieldMap, LedgerMapping, Store,
-)
+
+def _load_store_module():
+    """有宿主走 app.plugins 命名空间；无宿主（--noconftest）按文件路径加载纯模块。"""
+    try:
+        return importlib.import_module("app.plugins.rsync115sync.store")
+    except Exception:
+        for parent in Path(__file__).resolve().parents:
+            cand = parent / "plugins.v3" / "rsync115sync" / "store.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_rsync115sync_store_mapping_test", cand)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+        raise
+
+
+_store_mod = _load_store_module()
+STATUS_CANDIDATE = _store_mod.STATUS_CANDIDATE
+STATUS_PENDING_VERIFY = _store_mod.STATUS_PENDING_VERIFY
+STATUS_SUSPECT = _store_mod.STATUS_SUSPECT
+LedgerFieldMap = _store_mod.LedgerFieldMap
+LedgerMapping = _store_mod.LedgerMapping
+Store = _store_mod.Store
 
 
 def _mk(tmp_path, status=STATUS_CANDIDATE, **kw):

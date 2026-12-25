@@ -704,3 +704,80 @@ def test_fetch_upload_queue_empty_when_legacy_get_all_rejected(monkeypatch):
 
     monkeypatch.setattr(cd2, "call_grpc_web", fake)
     assert cd2.fetch_upload_queue("http://x:19798", "tok") == []
+
+
+# ---------------------------------------------------------------------------
+# GetRuntimeInfo.productVersion 与挂载归属判定（健康自检用）
+# ---------------------------------------------------------------------------
+
+
+def _runtime_info(version: str) -> bytes:
+    """构造 RuntimeInfo：字段 1 一个占位 varint，字段 2 为 productVersion 字符串。"""
+    raw = version.encode("utf-8")
+    return (cd2._encode_key(1, 0) + cd2._encode_varint(1)
+            + cd2._encode_key(2, 2) + cd2._encode_varint(len(raw)) + raw)
+
+
+def test_fetch_product_version_parses_field_2(monkeypatch):
+    def fake(base_url, method, payload, token, timeout):
+        assert method == "clouddrive.CloudDriveFileSrv/GetRuntimeInfo"
+        assert payload == b""
+        return _runtime_info("1.2.5 Build 26-12-23 02:35:30"), "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    assert cd2.fetch_product_version("http://x:19798", "tok") == "1.2.5 Build 26-12-23 02:35:30"
+
+
+def test_fetch_product_version_returns_unknown_when_missing(monkeypatch):
+    def fake(base_url, method, payload, token, timeout):
+        return b"", "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    assert cd2.fetch_product_version("http://x:19798", "tok") == "unknown"
+
+
+def test_fetch_product_version_raises_on_auth_failure(monkeypatch):
+    def fake(base_url, method, payload, token, timeout):
+        raise cd2.CloudDrive2Error("CD2 拒绝了 API Token")
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    with pytest.raises(cd2.CloudDrive2Error):
+        cd2.fetch_product_version("http://x:19798", "bad")
+
+
+def test_match_mount_for_dest_host_vs_container_prefix():
+    mounts = {"/volume2/CloudNAS/115": "/115open/HomeTheater"}
+    res = cd2.match_mount_for_dest("/CloudNAS/115/TV", mounts)
+    assert res["matched"] is True
+    assert res["ambiguous"] is False
+    assert res["mount_point"] == "/volume2/CloudNAS/115"
+    # 与既有 map_local_to_cloud 对齐内核结果一致（防漂移）
+    assert cd2.map_local_to_cloud("/CloudNAS/115/TV", mounts) == "/115open/HomeTheater/TV"
+
+
+def test_match_mount_for_dest_exact_and_empty():
+    mounts = {"/volume2/CloudNAS/115": "/115open"}
+    assert cd2.match_mount_for_dest("/volume2/CloudNAS/115", mounts)["matched"] is True
+    assert cd2.match_mount_for_dest("/volume2/CloudNAS/115/TV", mounts)["matched"] is True
+    res_empty = cd2.match_mount_for_dest("/CloudNAS/115/TV", {})
+    assert res_empty["matched"] is False and res_empty["ambiguous"] is False
+    res_none = cd2.match_mount_for_dest("/CloudNAS/115/TV", None)
+    assert res_none["matched"] is False
+
+
+def test_match_mount_for_dest_rejects_single_segment_tail():
+    # 单段尾（仅 115）不硬认
+    mounts = {"/volume1/data/115": "/115open"}
+    res = cd2.match_mount_for_dest("/mnt/115/TV", mounts)
+    assert res["matched"] is False
+    assert res["ambiguous"] is False
+
+
+def test_match_mount_for_dest_ambiguous_on_equal_length_matches():
+    mounts = {
+        "/vol1/CloudNAS/115": "/115open/a",
+        "/vol2/CloudNAS/115": "/115open/b",
+    }
+    res = cd2.match_mount_for_dest("/CloudNAS/115/TV", mounts)
+    assert res["matched"] is False
+    assert res["ambiguous"] is True

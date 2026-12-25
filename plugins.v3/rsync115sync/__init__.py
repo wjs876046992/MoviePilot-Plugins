@@ -251,8 +251,16 @@ from . import webhook as _wh  # noqa: E402
 from . import progress as _progress  # noqa: E402
 from . import store as _store_mod  # noqa: E402
 from .store import Store as _Store  # noqa: E402
+from . import health as _health  # noqa: E402
 
 _VIDEO_EXT_SET = {e.strip().lower() for e in STRM_VIDEO_EXTENSIONS.split(",") if e.strip()}
+
+# 健康自检的运行时辅助：固定 2 个 daemon 工作线程的文件探测池（懒启动、复用）
+# 与后端非阻塞单飞锁（避免并发自检重复探测）。
+_HEALTH_FS_POOL = _health.HealthFsPool(workers=2)
+_HEALTH_RUN_LOCK = threading.Lock()
+_HEALTH_CD2_TIMEOUT = 4.0
+_HEALTH_FS_BUDGET_SECS = 10.0
 
 
 def _normalize_strm_generator(value: Any) -> str:
@@ -940,6 +948,13 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         if not _ignore_add_rule(self._ignored_rules, rule, match, created_by, source):
             return False
         self.save_data("ignored_files", self._ignored_rules)
+        ledger = getattr(self, "_ledger", None)
+        if ledger is not None:
+            try:
+                text = str(rule or "")[:200]
+                ledger.log_event("规则:" + text[:60], "ignore", text)
+            except Exception:
+                pass
 
         # 立即联动剔除已判失败的条目：否则被忽略的文件仍会显示在失败清单里
         # 直到下一轮同步，用户会以为「忽略了没用」。
@@ -2422,6 +2437,12 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # ⚠️ `/queue` 已于 v0.8.0 删除：界面与外部调用都已切到 `/items`
             # （按 `state` 过滤等价于旧 `/queue`），留着它只是同一事实的第二份
             # 取数路径。实测 grep 全仓已无调用方。
+            # 健康自检（只读探测，绝不写缓存/退避、不创建测试文件）：
+            # POST 接收未保存表单快照做预检；persist=true 时才更新最近一次摘要。
+            {"path": "/health_check", "endpoint": self._api_health_check, "methods": ["POST"], "auth": "bear"},
+            {"path": "/health_summary", "endpoint": self._api_health_summary, "methods": ["GET"], "auth": "bear"},
+            # 看板「最近动态」只读事件流（键集分页，按主键倒序）。
+            {"path": "/events", "endpoint": self._api_recent_events, "methods": ["GET"], "auth": "bear"},
             {"path": "/config", "endpoint": self._api_get_config, "methods": ["GET"], "auth": "bear"},
             {"path": "/config", "endpoint": self._api_save_config, "methods": ["POST"], "auth": "bear"},
             {"path": "/sync", "endpoint": self._api_trigger_sync, "methods": ["POST"], "auth": "bear"},
@@ -2635,6 +2656,297 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 "auto_retry_limit": self._auto_retry_limit,
             }
         }
+
+    # ================= 健康自检与最近动态（只读） =================
+
+    @staticmethod
+    def _health_item(item_id: str, group: Optional[str], level: str, title: str,
+                     detail: str, pair_index: Optional[int] = None,
+                     current: Any = None, suggested: Any = None,
+                     fix: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """构造单条健康检查结果项（与 health.evaluate_params 同结构）。"""
+        return {
+            "id": item_id,
+            "group": group,
+            "level": level,
+            "title": title,
+            "detail": detail,
+            "current_value": current,
+            "suggested_value": suggested,
+            "pair_index": pair_index,
+            "fix": fix,
+        }
+
+    def _api_health_check(self, body: Optional[Dict[str, Any]] = None):
+        """执行只读健康自检（环境 + 参数），可选持久化摘要。"""
+        if not _HEALTH_RUN_LOCK.acquire(blocking=False):
+            return {"success": False, "message": "已有健康自检正在执行，请稍后再试"}
+        try:
+            payload = body if isinstance(body, dict) else {}
+            persist = bool(payload.get("persist"))
+            cfg = payload.get("config")
+            if not isinstance(cfg, dict):
+                try:
+                    cfg = dict(self._api_get_config().get("data") or {})
+                except Exception:
+                    cfg = {}
+            items: List[Dict[str, Any]] = []
+
+            # ---- 环境检查：rsync 命令 ----
+            if shutil.which("rsync"):
+                items.append(self._health_item(
+                    "env:rsync", None, _health.LEVEL_OK, "rsync 命令可用",
+                    "系统已安装 rsync，可正常执行同步。"))
+            else:
+                items.append(self._health_item(
+                    "env:rsync", None, _health.LEVEL_SEVERE, "系统未安装 rsync 命令",
+                    "请在终端执行 apt update && apt install -y rsync 后重试。"))
+
+            pairs = cfg.get("sync_pairs") if isinstance(cfg.get("sync_pairs"), list) else []
+            # 文件系统探测（固定 daemon 线程池 + 10 秒总预算，不遍历目录）
+            probe_targets: List[str] = []
+            for pair in pairs:
+                if isinstance(pair, dict):
+                    for fld in ("src", "strm_dir"):
+                        val = pair.get(fld)
+                        if isinstance(val, str) and val.strip():
+                            probe_targets.append(val.strip())
+            fs_result = _HEALTH_FS_POOL.probe(probe_targets, _HEALTH_FS_BUDGET_SECS) if probe_targets else {}
+
+            def _pair_name(pair: Dict[str, Any], idx: int) -> str:
+                name = str(pair.get("name") or "").strip()
+                return name or f"映射 #{idx + 1}"
+
+            for idx, pair in enumerate(pairs):
+                if not isinstance(pair, dict):
+                    continue
+                label = _pair_name(pair, idx)
+                src = str(pair.get("src") or "").strip()
+                strm_dir = str(pair.get("strm_dir") or "").strip()
+                if not src:
+                    items.append(self._health_item(
+                        f"env:pair:{idx}:src_missing_field", None, _health.LEVEL_SEVERE,
+                        f"映射「{label}」未填写本地源目录",
+                        "没有源目录无法同步；请在映射卡片填写本地源目录。",
+                        pair_index=idx))
+                else:
+                    st = fs_result.get(src, "timeout")
+                    if st == "ok":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:src", None, _health.LEVEL_OK,
+                            f"映射「{label}」源目录可读",
+                            f"本地源目录存在且可读：{src}", pair_index=idx))
+                    elif st == "missing":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:src", None, _health.LEVEL_SEVERE,
+                            f"映射「{label}」源目录不存在",
+                            f"请检查本地源目录路径是否存在且已映射进容器：{src}",
+                            pair_index=idx))
+                    elif st == "timeout":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:src", None, _health.LEVEL_UNVERIFIED,
+                            f"映射「{label}」源目录探测超时",
+                            "文件系统在预算内未响应，暂无法确认源目录状态。",
+                            pair_index=idx))
+                    else:
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:src", None, _health.LEVEL_NOTICE,
+                            f"映射「{label}」源目录不可读",
+                            f"路径存在但无法作为目录读取（检查权限或是否指向文件）：{src}",
+                            pair_index=idx))
+                if strm_dir:
+                    st = fs_result.get(strm_dir, "timeout")
+                    if st == "ok":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:strm_dir", None, _health.LEVEL_OK,
+                            f"映射「{label}」strm 目录可读",
+                            f"strm 目录存在且可读：{strm_dir}", pair_index=idx))
+                    elif st == "missing":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:strm_dir", None, _health.LEVEL_NOTICE,
+                            f"映射「{label}」strm 目录尚不存在",
+                            f"外部工具可能稍后创建；如需上传确认/伴生复制请先创建该目录：{strm_dir}",
+                            pair_index=idx))
+                    elif st == "timeout":
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:strm_dir", None, _health.LEVEL_UNVERIFIED,
+                            f"映射「{label}」strm 目录探测超时",
+                            "文件系统在预算内未响应，暂无法确认 strm 目录状态。",
+                            pair_index=idx))
+                    else:
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:strm_dir", None, _health.LEVEL_NOTICE,
+                            f"映射「{label}」strm 目录不可读",
+                            f"路径存在但无法作为目录读取：{strm_dir}", pair_index=idx))
+
+            # ---- CD2 连通性与挂载归属（只读探测，绝不写运行期缓存/退避）----
+            stored_url = str(getattr(self, "_cd2_api_url", "") or "")
+            stored_token = str(getattr(self, "_cd2_api_token", "") or "")
+            creds = _health.resolve_cd2_credentials(cfg, stored_url, stored_token)
+            url, token = creds["url"], creds["token"]
+            if not token:
+                reason = creds["note"] or "未配置 CD2 API Token（或已清空）：无法核对 CD2 连通与挂载归属。"
+                items.append(self._health_item(
+                    "env:cd2:connectivity", "strm", _health.LEVEL_UNVERIFIED,
+                    "CD2 连通性未核实", reason))
+                for idx, pair in enumerate(pairs):
+                    if isinstance(pair, dict) and str(pair.get("dest") or "").strip():
+                        items.append(self._health_item(
+                            f"env:pair:{idx}:dest_mount", None, _health.LEVEL_UNVERIFIED,
+                            f"映射「{_pair_name(pair, idx)}」CD2 挂载归属未核实",
+                            "填写 CD2 API Token 后可核对目标目录是否真的在已挂载目录下。",
+                            pair_index=idx))
+            elif not creds["valid_scheme"]:
+                items.append(self._health_item(
+                    "env:cd2:connectivity", "strm", _health.LEVEL_UNVERIFIED,
+                    "CD2 连通性未核实",
+                    "CD2 API 地址需以 http:// 或 https:// 开头。",
+                    current=url))
+            else:
+                mounts = None
+                version = "unknown"
+                err_text = ""
+                try:
+                    mounts = _cd2.fetch_mount_map(url, token, timeout=_HEALTH_CD2_TIMEOUT)
+                    try:
+                        version = _cd2.fetch_product_version(url, token, timeout=_HEALTH_CD2_TIMEOUT)
+                    except Exception:
+                        version = "unknown"
+                except Exception as exc:
+                    msg = str(exc)
+                    if token:
+                        msg = msg.replace(token, "***")
+                    err_text = msg[:120]
+                if err_text:
+                    items.append(self._health_item(
+                        "env:cd2:connectivity", "strm", _health.LEVEL_UNVERIFIED,
+                        "CD2 连通性未核实",
+                        f"连接失败：{err_text}", current=url))
+                    for idx, pair in enumerate(pairs):
+                        if isinstance(pair, dict) and str(pair.get("dest") or "").strip():
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_UNVERIFIED,
+                                f"映射「{_pair_name(pair, idx)}」CD2 挂载归属未核实",
+                                "CD2 接口暂不可达，无法确认目标目录是否在挂载点下。",
+                                pair_index=idx))
+                else:
+                    items.append(self._health_item(
+                        "env:cd2:connectivity", "strm", _health.LEVEL_OK,
+                        "CD2 连通正常",
+                        f"CD2 API 可访问（版本：{version}），当前挂载 {len(mounts or {})} 个目录。",
+                        current=version))
+                    for idx, pair in enumerate(pairs):
+                        if not isinstance(pair, dict):
+                            continue
+                        dest = str(pair.get("dest") or "").strip()
+                        if not dest:
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_SEVERE,
+                                f"映射「{_pair_name(pair, idx)}」未填写 CD2 挂载 115 目录",
+                                "没有目标目录无法上传；请在映射卡片填写 CD2 挂载 115 目录。",
+                                pair_index=idx))
+                            continue
+                        res = _cd2.match_mount_for_dest(dest, mounts or {})
+                        if res.get("matched"):
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_OK,
+                                f"映射「{_pair_name(pair, idx)}」CD2 挂载已核实",
+                                f"目标目录位于已挂载目录 {res.get('mount_point')} 下。",
+                                pair_index=idx))
+                        elif res.get("ambiguous"):
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_NOTICE,
+                                f"映射「{_pair_name(pair, idx)}」CD2 挂载归属存在歧义",
+                                "多个挂载点的路径后缀同样匹配，请人工确认目标目录归属。",
+                                pair_index=idx, current=dest))
+                        elif not mounts:
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_SEVERE,
+                                f"映射「{_pair_name(pair, idx)}」CD2 当前没有任何已挂载目录",
+                                "CD2 接口可达但挂载表为空：请确认 CD2 已完成挂载，否则文件可能写入本地磁盘。",
+                                pair_index=idx, current=dest))
+                        else:
+                            items.append(self._health_item(
+                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_SEVERE,
+                                f"映射「{_pair_name(pair, idx)}」CD2 目标目录未落在已挂载目录下",
+                                "疑似挂载未生效，文件可能写入本地磁盘；请确认 CD2 映射无误"
+                                "（若容器与宿主机挂载写法特殊，请人工核对）。",
+                                pair_index=idx, current=dest))
+
+            # ---- 参数与映射合理性规则 ----
+            try:
+                items.extend(_health.evaluate_params(
+                    cfg, pairs, cron_factory=lambda expr: CronTrigger.from_crontab(expr)))
+            except Exception as exc:
+                logger.warning(f"[Rsync115Sync] 健康自检参数规则异常（已忽略）: {exc}")
+
+            counts = {
+                _health.LEVEL_OK: 0,
+                _health.LEVEL_NOTICE: 0,
+                _health.LEVEL_SEVERE: 0,
+                _health.LEVEL_UNVERIFIED: 0,
+            }
+            for it in items:
+                lvl = it.get("level")
+                if lvl in counts:
+                    counts[lvl] += 1
+            overall = _health.overall_level(counts)
+            highlights: List[str] = []
+            budget_chars = 600
+            for it in items:
+                if it.get("level") == _health.LEVEL_OK:
+                    continue
+                title = str(it.get("title") or "")
+                if not title:
+                    continue
+                if sum(len(h) for h in highlights) + len(title) > budget_chars:
+                    break
+                highlights.append(title)
+                if len(highlights) >= 5:
+                    break
+            summary = {
+                "checked_at": time.time(),
+                "overall": overall,
+                "counts": counts,
+                "highlights": highlights,
+            }
+            if persist:
+                try:
+                    self.save_data("health_summary", summary)
+                except Exception:
+                    pass
+            return {"success": True, "summary": summary, "items": items}
+        finally:
+            _HEALTH_RUN_LOCK.release()
+
+    def _api_health_summary(self):
+        """读取最近一次持久化的健康自检摘要（只读）。"""
+        try:
+            summary = self.get_data("health_summary")
+        except Exception:
+            summary = None
+        return {"success": True, "summary": summary if isinstance(summary, dict) else None}
+
+    def _api_recent_events(self, limit: int = 20, before_id: Optional[int] = None):
+        """按主键倒序读取最近事件（只读，键集分页）。"""
+        try:
+            n = max(1, min(50, int(limit)))
+        except Exception:
+            n = 20
+        before: Optional[int] = None
+        if before_id is not None:
+            try:
+                before = int(before_id)
+            except Exception:
+                before = None
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return {"success": True, "items": [], "degraded": True}
+        try:
+            items = ledger.recent_events(limit=n, before_id=before)
+        except Exception:
+            return {"success": True, "items": [], "degraded": True}
+        return {"success": True, "items": items, "degraded": False}
 
     def _api_save_config(self, config: Dict[str, Any]):
         if not config:
@@ -2857,14 +3169,13 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             self._migrate_legacy_state_once()
         except Exception as e:
             logger.warning(f"[Rsync115Sync] 旧数据迁移失败（不影响运行，下次启动会重试）: {e}")
-        # 事件流水是只增不改的，且目前没有 UI 读它（`events_of` 暂只被测试使用）
-        # —— 不裁就是纯占磁盘。按 key 裁，保证每个文件都留着最近几条。
-        # 放在这里而不是定时任务里：它是幂等的维护动作，加载时做一次就够。
+        # 事件流水按「每 key 最近 20 条 + 30 天时间窗口」有界保留（看板「最近动态」
+        # 会读取它，离场文件的历史也要留到窗口自然过期）。
         try:
             trimmed = self._ledger.trim_events()
             if trimmed:
                 logger.info(f"[Rsync115Sync] 📒 事件流水已裁剪 {trimmed} 条"
-                            f"（每个文件保留最近 20 条）")
+                            f"（每 key 保留最近 20 条、最长 30 天）")
         except Exception as e:
             logger.warning(f"[Rsync115Sync] 事件流水裁剪失败（已忽略）: {e}")
         self._bind_ledger_maps()
@@ -4156,6 +4467,26 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
 
 
 
+    def _maybe_prune_events(self) -> None:
+        """每 24 小时节流裁剪一次事件流水（长运行实例也按 30 天窗口收敛）。"""
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        now = time.time()
+        try:
+            last = float(self.get_data("last_event_prune") or 0.0)
+        except Exception:
+            last = 0.0
+        if now - last < 86400:
+            return
+        try:
+            self.save_data("last_event_prune", now)
+        except Exception:
+            pass
+        removed = ledger.prune_events(max_age_secs=30 * 86400, keep_per_key=20)
+        if removed:
+            logger.info(f"[Rsync115Sync] 📒 事件流水周期裁剪 {removed} 条（30 天窗口）")
+
     def _scheduled_sync(self):
         """
         定时巡检入口：常规就绪同步优先，补传队列用**剩余**配额续跑。
@@ -4193,6 +4524,11 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             self._cleanup_verified_sources()
         except Exception as e:
             logger.warning(f"[Rsync115Sync] 确认后清理巡检异常（已忽略，不影响本轮同步）: {e}")
+        # 事件流水有界保留：长运行不重载的实例也按 30 天窗口收敛（每 24 小时节流一次）
+        try:
+            self._maybe_prune_events()
+        except Exception as e:
+            logger.warning(f"[Rsync115Sync] 事件流水周期裁剪异常（已忽略）: {e}")
 
         # CD2 在传回退（v0.8.2，TODO 10.5）：上一轮判失败、但此刻 CD2 显示仍在
         # 上传的条目，移回冷却队列稍后自动重传（rsync 刚写完时 CD2 可能还没扫到

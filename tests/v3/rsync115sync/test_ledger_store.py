@@ -16,8 +16,32 @@ from pathlib import Path
 import pytest
 
 
+def _load_store_module():
+    """有宿主走 app.plugins 命名空间；无宿主（--noconftest）按文件路径加载纯模块。"""
+    try:
+        import importlib
+        return importlib.import_module("app.plugins.rsync115sync.store")
+    except Exception:
+        import importlib.util
+        for parent in Path(__file__).resolve().parents:
+            cand = parent / "plugins.v3" / "rsync115sync" / "store.py"
+            if cand.is_file():
+                spec = importlib.util.spec_from_file_location("_rsync115sync_store_ledger_test", cand)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+        raise
+
+
+_store_mod = _load_store_module()
+Store = _store_mod.Store
+ALL_STATUSES = _store_mod.ALL_STATUSES
+STATUS_CANDIDATE = _store_mod.STATUS_CANDIDATE
+STATUS_FAILED = _store_mod.STATUS_FAILED
+LedgerMapping = _store_mod.LedgerMapping
+
+
 def _store(tmp_path):
-    from app.plugins.rsync115sync.store import Store
 
     return Store(tmp_path / "ledger.sqlite3")
 
@@ -28,7 +52,6 @@ def _store(tmp_path):
 
 def test_schema_is_created_idempotently(tmp_path):
     """重复打开同一个文件不应报错，也不应重复建表。"""
-    from app.plugins.rsync115sync.store import Store
 
     path = tmp_path / "ledger.sqlite3"
     Store(path)
@@ -43,7 +66,6 @@ def test_wal_mode_enabled(tmp_path):
     """
     必须开 WAL：巡检线程与同步线程会同时碰台账，回滚日志模式下列表读会被写阻塞。
     """
-    from app.plugins.rsync115sync.store import Store
 
     s = Store(tmp_path / "l.sqlite3")
     with sqlite3.connect(s.path) as conn:
@@ -121,7 +143,6 @@ def test_count_by_status_always_returns_all_keys(tmp_path):
     为什么：看板直接读这些数字。若某个状态一条都没有就不出现这个键，
     前端取到 `undefined` 会显示成空白而不是 0 —— 用户会以为功能坏了。
     """
-    from app.plugins.rsync115sync.store import ALL_STATUSES
 
     s = _store(tmp_path)
     s.upsert("TV:a.mkv", "candidate")
@@ -169,7 +190,6 @@ def test_broken_store_degrades_without_raising(tmp_path):
     台账文件不可用时，读取类方法返回空而不抛 —— 降级而非崩溃。
     （路径指向一个目录，让 sqlite 无法打开文件。）
     """
-    from app.plugins.rsync115sync.store import Store
 
     bad = tmp_path / "adir"
     bad.mkdir()             # 路径是个目录 → sqlite 无法打开
@@ -190,11 +210,10 @@ def test_trim_events_keeps_newest_per_key(tmp_path):
     几千个文件把总量顶上去时，按总量裁会**把别的文件的记录一并挤掉** ——
     而你想查的往往正是那个冷门的老文件。按 key 裁则每个文件都留着最近几条。
     """
-    from app.plugins.rsync115sync.store import STATUS_CANDIDATE
 
     s = _store(tmp_path)
-    # ⚠️ 必须先建台账行：事件的生命周期**跟随台账行**，无主的事件会被
-    # `trim_events` 清掉（见 test_trim_events_drops_events_of_departed_files）。
+    # 建台账行便于与真实数据形态一致（保留策略已改为按时间窗口 + 每 key 上限，
+    # 不再按「台账行不存在」立即删除；见 test_trim_events_drops_events_of_departed_files）。
     for key in ("剧:a.mkv", "剧:b.mkv"):
         s.upsert(key, STATUS_CANDIDATE, enqueued_at=1.0)
     for i in range(30):
@@ -209,7 +228,6 @@ def test_trim_events_keeps_newest_per_key(tmp_path):
 
 def test_trim_events_keeps_the_newest_not_the_oldest(tmp_path):
     """裁掉的是**最旧**的：留下陈旧记录、丢掉刚发生的事会让流水彻底没用。"""
-    from app.plugins.rsync115sync.store import STATUS_CANDIDATE
 
     s = _store(tmp_path)
     s.upsert("剧:a.mkv", STATUS_CANDIDATE, enqueued_at=1.0)
@@ -242,7 +260,6 @@ def test_trim_events_returns_a_row_count_not_a_bool(tmp_path):
     注意 `True == 1` 在 Python 里成立，所以"断言它是真值"永远抓不到这个 bug ——
     必须断言**类型**与**具体数值**。
     """
-    from app.plugins.rsync115sync.store import STATUS_CANDIDATE
 
     s = _store(tmp_path)
     s.upsert("剧:a.mkv", STATUS_CANDIDATE, enqueued_at=1.0)
@@ -258,25 +275,18 @@ def test_trim_events_returns_a_row_count_not_a_bool(tmp_path):
     assert s.trim_events(keep_per_key=20) == 0
 
 
-def test_trim_events_drops_events_of_departed_files(tmp_path):
+def test_trim_events_keeps_recent_departed_events_and_prunes_old(tmp_path):
     """
-    ⚠️ 台账行已经不在的事件必须清掉 —— **这才是无上限增长的那一半**。
+    保留策略改为「每 key 最近 20 条 + 最长 30 天」：离场文件（台账行已删）的
+    事件在 30 天窗口内**仍然保留**，供看板「最近动态」回答「它怎么不见了」；
+    超过 30 天的旧事件才被清掉。
 
-    只按 key 裁是不够的：每个成功同步的文件都会给它的 key 留下若干条事件
-    （实机：`arm_watch` 88 条 + 出队时的 `dequeue`），随后那一行被删掉，
-    事件却留了下来。按 key 裁**看不见它们**（没有对应的台账行），
-    于是它们只会一直堆积。
-
-    规则一句话：**事件的生命周期跟随台账行**。行没了，它的历史既没有锚点
-    也没有读者（`events_of` 是按 key 查的，没有任何地方会枚举已离场的 key）。
-
-    ⚠️ 因此 `dequeue` 的可见窗口是"到下次插件加载为止" —— 你要查"它怎么不见了"
-    的时刻，恰恰是刚跑完一轮、还在看台账的时候。
+    （旧实现按「key 不在 files 表中」立即删除，会让已完成文件的历史在下次
+    插件加载时全部消失。）
     """
-    from app.plugins.rsync115sync.store import STATUS_CANDIDATE
 
     s = _store(tmp_path)
-    # 模拟：3 个文件同步成功后出队（台账行被删），1 个仍在跟踪
+    # 3 个文件同步成功后出队（台账行被删），1 个仍在跟踪
     for i in range(3):
         key = f"剧:gone{i}.mkv"
         s.upsert(key, STATUS_CANDIDATE, enqueued_at=1.0)
@@ -286,8 +296,57 @@ def test_trim_events_drops_events_of_departed_files(tmp_path):
     s.upsert("剧:alive.mkv", STATUS_CANDIDATE, enqueued_at=1.0)
     s.log_event("剧:alive.mkv", "enqueue")
 
-    removed = s.trim_events()
-
-    assert removed == 6, "已出队文件的 6 条事件都该被清掉"
-    assert s.events_of("剧:gone0.mkv") == []
+    # 窗口内：离场事件不被清掉
+    assert s.trim_events() == 0
+    assert [e["action"] for e in s.events_of("剧:gone0.mkv")] == ["dequeue", "enqueue"]
     assert [e["action"] for e in s.events_of("剧:alive.mkv")] == ["enqueue"]
+
+    # 把一条旧事件改成 31 天前 → 超过窗口后被清掉
+    s._write("UPDATE events SET at = ? WHERE key = ? AND action = ?",
+             (time.time() - 31 * 86400, "剧:gone0.mkv", "enqueue"))
+    removed = s.trim_events()
+    assert removed == 1, "超过 30 天窗口的旧事件应被清掉"
+    assert [e["action"] for e in s.events_of("剧:gone0.mkv")] == ["dequeue"]
+    assert s.events_of("剧:gone1.mkv"), "其它离场文件窗口内事件仍应保留"
+
+
+def test_recent_events_returns_newest_first_with_keyset_pagination(tmp_path):
+    """按主键倒序读取，before_id 取更早一页且不重复。"""
+
+    s = _store(tmp_path)
+    s.upsert("剧:a.mkv", STATUS_CANDIDATE, enqueued_at=1.0)
+    for i in range(25):
+        s.log_event("剧:a.mkv", "step", str(i))
+
+    page1 = s.recent_events(limit=10)
+    assert len(page1) == 10
+    assert page1[0]["detail"] == "24"
+    page2 = s.recent_events(limit=10, before_id=page1[-1]["id"])
+    assert len(page2) == 10
+    assert page2[0]["detail"] == "14"
+    assert all(r["id"] < page1[-1]["id"] for r in page2)
+
+
+def test_retire_keeps_history_and_logs_done(tmp_path):
+    """retire 不再清空该 key 历史，改为追加一条 done 事件。"""
+
+    s = _store(tmp_path)
+    q = LedgerMapping(s, STATUS_CANDIDATE, events={"enqueued_at": "enqueue"})
+    q["剧:a.mkv"] = 1.0
+    assert q.retire("剧:a.mkv", synced_at=2.0) is True
+
+    events = s.events_of("剧:a.mkv")
+    assert [e["action"] for e in events] == ["done", "enqueue"]
+
+
+def test_fail_event_carries_reason_detail(tmp_path):
+    """fail 事件把 reason/fail_reason 写入 detail。"""
+
+    s = _store(tmp_path)
+    q = LedgerMapping(s, STATUS_FAILED, ts_field="verified_at",
+                      extra_from_value={"reason": "fail_reason"},
+                      events={"reason": "fail"})
+    q["剧:a.mkv"] = {"reason": "corrupt"}
+    events = s.events_of("剧:a.mkv")
+    assert [e["action"] for e in events] == ["fail"]
+    assert events[0]["detail"] == "corrupt"

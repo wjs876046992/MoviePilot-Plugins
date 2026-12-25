@@ -417,6 +417,7 @@ class StrmOpsMixin:
                 if ledger is not None:
                     try:
                         ledger.upsert(k, _store_mod.STATUS_DONE, synced_at=now_ts)
+                        ledger.log_event(k, "done")
                     except Exception:
                         pass
                 pending = getattr(self, "_pending_queue", None)
@@ -543,6 +544,7 @@ class StrmOpsMixin:
                     row = ledger.get(k) if ledger is not None else None
                     if row is not None and str(row.get("status")) == _store_mod.STATUS_CANDIDATE:
                         ledger.upsert(k, _store_mod.STATUS_DONE, synced_at=now_ts)
+                        ledger.log_event(k, "done")
             logger.info(f"[Rsync115Sync] [{pair_name}] 🧊 已移出冷却队列: {rel_p}")
         return watchable_keys
 
@@ -967,6 +969,7 @@ class StrmOpsMixin:
             total_checked += sum(len(v) for v in directories.values())
             deleted_here = 0
             affected_dirs: set = set()
+            cleanup_ledger = getattr(self, "_ledger", None)
             for entry in plan["plans"]:
                 for rel in entry["files"]:
                     if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
@@ -977,6 +980,11 @@ class StrmOpsMixin:
                     try:
                         os.remove(full)
                         deleted_here += 1
+                        if cleanup_ledger is not None:
+                            try:
+                                cleanup_ledger.log_event(f"{pair_name}:{rel}", "cleaned", pair_name)
+                            except Exception:
+                                pass
                         parent = os.path.dirname(rel)
                         while parent:
                             affected_dirs.add(parent)

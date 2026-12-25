@@ -499,6 +499,74 @@ def map_local_to_cloud(local_path: str,
     return best_mapped
 
 
+def match_mount_for_dest(dest: str,
+                         mount_map: Optional[Dict[str, str]]) -> Dict[str, Any]:
+    """
+    判定 `dest`（容器内路径）是否落在某个已挂载的 CD2 挂载点下。
+
+    返回 `{matched, ambiguous, mount_point, cloud_root}`：
+    - `matched=True`：命中唯一挂载点（全路径前缀优先；否则用挂载点后缀按路径段
+      对齐，且要求对齐段数 ≥2，避免 `/115` 这类单段短尾在兄弟挂载间乱认）；
+    - `ambiguous=True`：多个挂载点以同样长的后缀并列命中，不硬认，由调用方降级
+      为「需人工确认」；
+    - `mount_map` 为空或 None 时返回全 False（调用方须先区分「CD2 连通但零挂载」
+      与「CD2 查询失败」——前者可判严重，后者只能标未核实）。
+
+    对齐内核与 `map_local_to_cloud` 同源（同样的「挂载点后缀 vs 本地前缀」思路）；
+    本函数额外要求 ≥2 段对齐并返回歧义标记，避免自检比队列保护判得更松。
+    """
+    result: Dict[str, Any] = {
+        "matched": False,
+        "ambiguous": False,
+        "mount_point": None,
+        "cloud_root": None,
+    }
+    if not isinstance(mount_map, dict) or not mount_map:
+        return result
+    local_segs = [seg for seg in normalize_path(dest).split("/") if seg]
+    if not local_segs:
+        return result
+
+    best_len = 0
+    candidates: Dict[str, tuple] = {}
+    for mount_point, cloud_root in mount_map.items():
+        mp_norm = normalize_path(mount_point)
+        mp_segs = [seg for seg in mp_norm.split("/") if seg]
+        if not mp_segs:
+            continue
+        # ① 完整挂载点路径精确匹配或作为前缀
+        if local_segs[:len(mp_segs)] == mp_segs:
+            if len(mp_segs) > best_len:
+                best_len = len(mp_segs)
+                candidates = {mp_norm: (cloud_root, local_segs[len(mp_segs):])}
+            elif len(mp_segs) == best_len:
+                candidates[mp_norm] = (cloud_root, local_segs[len(mp_segs):])
+            continue
+        # ② 挂载点后缀按路径段对齐（至少 2 段），处理宿主机路径 vs 容器路径前缀差异
+        for k in range(0, len(mp_segs) - 1):
+            tail = mp_segs[k:]
+            if len(tail) < 2:
+                continue
+            if len(local_segs) < len(tail) or local_segs[:len(tail)] != tail:
+                continue
+            if len(tail) > best_len:
+                best_len = len(tail)
+                candidates = {mp_norm: (cloud_root, local_segs[len(tail):])}
+            elif len(tail) == best_len:
+                candidates[mp_norm] = (cloud_root, local_segs[len(tail):])
+
+    if not candidates:
+        return result
+    if len(candidates) > 1:
+        result["ambiguous"] = True
+        return result
+    mp_norm, (cloud_root, rest) = next(iter(candidates.items()))
+    result["matched"] = True
+    result["mount_point"] = mp_norm
+    result["cloud_root"] = cloud_root
+    return result
+
+
 def dest_paths_for_key(key: str,
                        pairs: List[Dict[str, Any]],
                        mount_map: Optional[Dict[str, str]] = None) -> List[str]:
@@ -830,3 +898,23 @@ def fetch_mount_map(base_url: str, token: str,
         base_url, "clouddrive.CloudDriveFileSrv/GetMountPoints",
         b"", token, timeout)
     return parse_mount_points(message)
+
+
+def fetch_product_version(base_url: str, token: str,
+                          timeout: float = HTTP_TIMEOUT) -> str:
+    """只读获取 CD2 版本字符串（GetRuntimeInfo.productVersion）。
+
+    ⚠️ `productVersion` 的字段号 2 来自 CD2 1.2.5 文档/前期探测；仓库内暂无
+    实测样本，实施/冒烟时应向运行中的 CD2 发一次只读 GetRuntimeInfo 复核。
+    解析不到时返回 "unknown"，绝不猜测或抛出误导性版本号。
+    """
+    message, _trailer, _status = call_grpc_web(
+        base_url, "clouddrive.CloudDriveFileSrv/GetRuntimeInfo",
+        b"", token, timeout)
+    for field, wire, value in _iter_fields(message):
+        if field == 2 and wire == 2:
+            text = _decode_text(value).strip()
+            if text:
+                return text
+            break
+    return "unknown"
