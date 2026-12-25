@@ -225,3 +225,15 @@ def test_empty_state_and_tab_bar_preserved():
     assert "暂未配置任何目录映射" in cfg
     assert '<v-tabs v-model="activePairIndex" color="primary" density="compact" grow show-arrows' in cfg
     assert "const activePairIndex = ref(0)" in cfg
+
+
+def test_window_item_carries_value_for_tab_linkage():
+    """
+    回归（ce-code-review 发现）：v-window-item 必须传 :value="idx"，
+    否则 Vuetify group 用内部 uid 注册，与 v-tab 的数字 value 对不上，
+    Tab 点击与左右滑动不会切换卡片区（Tab 条动了、内容不动）。
+    """
+    cfg = _vue_text("Config.vue")
+    assert '<v-window-item v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">' in cfg
+    # Tab 与 window-item 必须用同一 value 绑定
+    assert '<v-tab v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">' in cfg

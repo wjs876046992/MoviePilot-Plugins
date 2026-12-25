@@ -266,7 +266,7 @@
             <v-tab v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">映射任务 #{{ idx + 1 }}</v-tab>
           </v-tabs>
           <v-window v-model="activePairIndex">
-            <v-window-item v-for="(pair, idx) in config.sync_pairs" :key="idx">
+            <v-window-item v-for="(pair, idx) in config.sync_pairs" :key="idx" :value="idx">
               <div class="pair-card radius-lg pa-4">
             <div class="d-flex align-center justify-space-between mb-3">
               <span class="font-weight-bold text-body-2 text-primary">映射任务 #{{ idx + 1 }}</span>

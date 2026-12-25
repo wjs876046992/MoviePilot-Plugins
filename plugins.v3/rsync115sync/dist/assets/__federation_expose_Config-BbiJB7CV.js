@@ -950,7 +950,10 @@ return (_ctx, _cache) => {
                   }, {
                     default: _withCtx(() => [
                       (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(config.value.sync_pairs, (pair, idx) => {
-                        return (_openBlock(), _createBlock(_component_v_window_item, { key: idx }, {
+                        return (_openBlock(), _createBlock(_component_v_window_item, {
+                          key: idx,
+                          value: idx
+                        }, {
                           default: _withCtx(() => [
                             _createElementVNode("div", _hoisted_18, [
                               _createElementVNode("div", _hoisted_19, [
@@ -1195,7 +1198,7 @@ return (_ctx, _cache) => {
                             ])
                           ]),
                           _: 2
-                        }, 1024))
+                        }, 1032, ["value"]))
                       }), 128))
                     ]),
                     _: 1
@@ -2068,6 +2071,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-7cd5cc4d"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-1ed0e088"]]);
 
 export { Config as default };
