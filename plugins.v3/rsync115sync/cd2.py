@@ -44,6 +44,12 @@ CD2 的 HTTP 端口（默认 19798）同时提供 gRPC-web。请求/响应都是
   消息帧。把 trailer 当 protobuf 去解会得到垃圾字段。
 - 成功但无数据时**消息帧长度为 0**（如 `GetUploadFileList` 空队列），
   此时 `totalCount` 为 0，不是错误。
+- ⚠️ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持
+  此选项，请使用分页方式」。本模块固定用 `itemsPerPage + pageNumber`
+  分页拉取（pageNumber 从 0 开始）直到收齐 `totalCount`；继续发
+  getAll=true 在 1.2.x 上会拿不到完整队列，把「正在上传」误判成「没在传」。
+  Pagination (itemsPerPage + pageNumber, 0-based) is required from CD2 1.2.0 on:
+  getAll=true is no longer supported and would silently return an incomplete queue.
 
 纯函数、无状态；网络调用与解析分开，解析部分可单独测试。
 Stateless pure functions; the network call and the parsing are separable so the
@@ -191,6 +197,12 @@ CD2_SUPPRESS_PAUSE_MAX_HOURS = 24
 # The queue holds active tasks, not history, so this is only a runaway guard.
 MAX_UPLOAD_ITEMS = 2000
 
+# 分页拉取队列的每页条数与页数上限（CD2 1.2.x 起必须分页，见模块说明）。
+# 正常情况下队列只有个位数到几十条，一页即可拿完；页数上限是服务端忽略
+# pageNumber 反复返回同一页时的防死循环兜底。
+UPLOAD_PAGE_SIZE = 500
+MAX_UPLOAD_PAGES = 50
+
 # HTTP 超时（秒）。这个调用挂在疑似判定路径上，**绝不能让它拖慢巡检** ——
 # 巡检是同步 servery 里的一环，卡住会连带影响同步调度。
 # Kept short: this sits on the sweep path and must never stall the scheduler.
@@ -288,18 +300,19 @@ def _decode_text(raw: bytes) -> str:
     return raw.decode("utf-8", "replace")
 
 
-def encode_upload_list_request(get_all: bool = True,
+def encode_upload_list_request(get_all: bool = False,
                                items_per_page: int = 0,
                                page_number: int = 0) -> bytes:
     """
     构造 `GetUploadFileListRequest`。
 
-    默认 `getAll=True` 一次拿全 —— 分页会引入「翻页期间队列在变」的竞态，
-    而我们只关心「这几个文件在不在」，一次拿全最简单也最不容易错。
-    `getAll` fetches everything in one shot; paging would race with a live queue.
+    ⚠️ 默认 `getAll=False`：CD2 1.2.0 起 getAll 已不被支持，必须用
+    `itemsPerPage + pageNumber` 分页。`get_all=True` 仅保留给旧版本兼容
+    回退（见 `fetch_upload_queue`）与测试。
     """
     out = bytearray()
-    out += _encode_key(_REQ_GET_ALL, 0) + _encode_varint(1 if get_all else 0)
+    if get_all:
+        out += _encode_key(_REQ_GET_ALL, 0) + _encode_varint(1)
     if items_per_page:
         out += _encode_key(_REQ_ITEMS_PER_PAGE, 0) + _encode_varint(items_per_page)
     if page_number:
@@ -733,13 +746,81 @@ def call_grpc_web(base_url: str, method: str, payload: bytes,
     return message, trailer, status
 
 
+def _upload_item_signature(item: Dict[str, Any]) -> Tuple[str, str, int]:
+    """单条上传任务的去重签名（服务端忽略分页时用来识别重复页）。"""
+    return (str(item.get("key") or ""), str(item.get("dest_path") or ""),
+            int(item.get("size") or 0))
+
+
 def fetch_upload_queue(base_url: str, token: str,
-                       timeout: float = HTTP_TIMEOUT) -> List[Dict[str, Any]]:
-    """取 CD2 当前的上传任务列表（含已完成/失败的，由调用方按状态筛）。"""
-    message, _trailer, _status = call_grpc_web(
-        base_url, "clouddrive.CloudDriveFileSrv/GetUploadFileList",
-        encode_upload_list_request(get_all=True), token, timeout)
-    return parse_upload_list(message)[:MAX_UPLOAD_ITEMS]
+                       timeout: float = HTTP_TIMEOUT,
+                       page_size: int = UPLOAD_PAGE_SIZE,
+                       max_items: int = MAX_UPLOAD_ITEMS) -> List[Dict[str, Any]]:
+    """
+    取 CD2 当前的上传任务列表（含已完成/失败的，由调用方按状态筛）。
+
+    ## 为什么必须分页（CD2 1.2.x 适配）
+
+    CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持此选项，
+    请使用分页方式」。继续发 getAll=true 在 1.2.x 上拿不到完整队列（甚至空
+    列表），会把「正在上传」误判成「没在传」—— 在传保护静默失效。
+    所以这里固定按 `itemsPerPage + pageNumber`（从 0 开始）分页拉取，直到：
+      · 收齐 `totalCount` 条；或
+      · 返回空页 / 短页（无 totalCount 时的兜底）；或
+      · 出现与已见条目完全重复的一页（服务端忽略分页参数时的防死循环）；
+      · 达到 `max_items` 或 `MAX_UPLOAD_PAGES` 上限。
+
+    兼容旧版 CD2：若第 0 页直接返回空（可能是 1.1.x 不支持分页参数），
+    再试一次旧的 `getAll=true`；该回退失败时静默忽略（1.2.x 可能对 getAll
+    报错），仍返回空列表 —— 队列为空是合法结果，不能因此变成「查不到」。
+    """
+    items: List[Dict[str, Any]] = []
+    seen = set()
+    total = 0
+    page = 0
+    max_pages = MAX_UPLOAD_PAGES
+    while page < max_pages and len(items) < max_items:
+        message, _trailer, _status = call_grpc_web(
+            base_url, "clouddrive.CloudDriveFileSrv/GetUploadFileList",
+            encode_upload_list_request(get_all=False,
+                                       items_per_page=page_size,
+                                       page_number=page),
+            token, timeout)
+        page_items = parse_upload_list(message)
+        if not page_items:
+            break
+        fresh = []
+        for item in page_items:
+            sig = _upload_item_signature(item)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            fresh.append(item)
+        if not fresh:
+            # 服务端忽略了 pageNumber、反复返回同一页：停止，避免死循环
+            break
+        items.extend(fresh)
+        page_total = parse_upload_total(message)
+        if page_total > 0:
+            total = page_total
+        if total > 0 and len(items) >= total:
+            break
+        if total <= 0 and len(page_items) < page_size:
+            break
+        page += 1
+
+    if page == 0 and not items:
+        # 旧版 CD2 兼容回退：分页请求返回空时再试一次 getAll=true。
+        # 1.2.x 上该调用可能被拒绝（CloudDrive2Error）—— 忽略即可，
+        # 此时空队列就是正确答案，不能升级成「查不到」。
+        try:
+            message, _trailer, _status = call_grpc_web(
+                base_url, "clouddrive.CloudDriveFileSrv/GetUploadFileList",
+                encode_upload_list_request(get_all=True), token, timeout)
+            items = parse_upload_list(message)
+        except CloudDrive2Error:
+            items = []
+    return items[:max_items]
 
 
 def fetch_mount_map(base_url: str, token: str,

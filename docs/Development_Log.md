@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-25（Rsync115Sync 适配 CD2 1.2.x 分页查询 · alpha）
 - 2026-12-25（Rsync115Sync 目录映射改 Tab + 左右滑动 · alpha）
 - 2026-12-25（Rsync115Sync .strm 生成方式选择与体验优化 v1.1.2）
 - 2026-12-24（Rsync115Sync 共用 strm 目录复制修复 v1.1.1）
@@ -30,6 +31,17 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-25（Rsync115Sync 适配 CD2 1.2.x 分页查询 · alpha）
+
+**涉及插件：** Rsync115Sync
+
+- **问题**：CloudDrive2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持此选项，请使用分页方式」。插件仍发 `getAll=true`，升级到 1.2.x 后拿不到完整上传队列（可能为空），导致「CD2 上传中」保护静默失效：正在传的文件可能被误判疑似或被「删旧重传」删掉。
+- **方案**：`cd2.py` 改为固定分页拉取（`itemsPerPage=500` + `pageNumber` 从 0 递增），按 `totalCount` 判断收齐、空页/短页兜底、重复页防死循环、上限 `MAX_UPLOAD_ITEMS` 与 `MAX_UPLOAD_PAGES`；第 0 页直接为空时回退一次旧 `getAll=true` 兼容 1.1.x，回退失败静默忽略保持空队列语义。`GetMountPoints` 与 `UploadFileInfo` 字段号经 1.2.x proto 核对无变化。
+- **alpha 约定**：版本保持 `1.1.2` 不动，不发市场；本次仅后端改动，前端 `dist/` 无需重建。
+- **测试**：`test_cd2_query.py` 新增 6 条分页/兼容/防死循环测试（36 条通过）；无后端全量失败集合与基线一致。
 
 ---
 

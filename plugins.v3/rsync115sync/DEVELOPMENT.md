@@ -6087,3 +6087,31 @@ size = 6.3 GB
 - `test_cd2_settlement.py` +5 哨兵：失败结果不得进入在传判据、查不到返回空、
   通知含 `↳` 行、items 下发 `cd2_state_text`、前端确实消费该字段。
 - 前端已重建 `dist/`（Vue 模式，`dist` 即运行代码）。
+
+---
+
+## CD2 1.2.x 适配：GetUploadFileList 必须分页（alpha）
+
+> alpha 标记：本次不占版本号，五个版本字段保持 `1.1.2`，索引 `history` 不动；
+> 不触发 `Plugin Release`、不发布市场。仅后端改动，前端 `dist/` 无需重建。
+
+### 问题
+
+CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持此选项，请使用分页方式」。
+插件此前发 `getAll=true`，升级 1.2.x 后拿不到完整上传队列（可能返回空），
+「CD2 上传中」保护静默失效 —— 正在传的文件会被误判疑似或被「删旧重传」删除。
+
+### 做法
+
+- `cd2.py`：`encode_upload_list_request` 默认 `get_all=False`；新增
+  `UPLOAD_PAGE_SIZE = 500`、`MAX_UPLOAD_PAGES = 50`；`fetch_upload_queue`
+  按 `itemsPerPage + pageNumber`（从 0 递增）分页拉取，收齐 `totalCount` /
+  空页 / 重复页（服务端忽略分页参数）即停，上限 `MAX_UPLOAD_ITEMS`。
+- 兼容旧版：第 0 页为空时回退一次 `getAll=true`（1.1.x）；回退报错则静默忽略，
+  保持「空队列」语义（不能升级成「查不到」）。
+- 经 1.2.x proto 核对：`GetMountPoints`、`UploadFileInfo` 字段号无变化。
+
+### 测试
+
+- `test_cd2_query.py` +6：默认分页编码、多页收齐 totalCount、无 totalCount 短页停止、
+  重复页防死循环、旧版 getAll 回退、1.2.x 拒绝 getAll 时仍返回空列表。

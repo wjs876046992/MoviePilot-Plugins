@@ -593,3 +593,114 @@ def test_explicit_zero_status_enum_still_parses():
     entry = _field_str(1, dest) + _field_varint(3, 100) + _field_varint(8, 0)
     items = cd2.parse_upload_list(_field_bytes(2, entry))
     assert items[0]["status"] == cd2.STATUS_WAITFOR_PREPROCESSING
+
+
+# ---------------------------------------------------------------------------
+# CD2 1.2.x 适配：GetUploadFileList 必须分页（getAll 不再受支持）
+# ---------------------------------------------------------------------------
+
+def _upload_item_entry(dest: str, size: int = 1000,
+                       status: int = cd2.STATUS_TRANSFER) -> bytes:
+    return (_field_str(1, dest) + _field_str(2, dest)
+            + _field_varint(3, size) + _field_varint(8, status))
+
+
+def _upload_list_result(total: int, entries: list) -> bytes:
+    out = _field_varint(1, total) if total else b""
+    for entry in entries:
+        out += _field_bytes(2, entry)
+    return out
+
+
+def test_upload_list_request_defaults_to_pagination_not_get_all():
+    """1.2.x 适配：默认请求不再带 getAll=1，分页参数可被编码。"""
+    payload = cd2.encode_upload_list_request(items_per_page=500, page_number=2)
+    fields = {f: v for f, _w, v in cd2._iter_fields(payload)}
+    assert fields.get(cd2._REQ_GET_ALL, 0) == 0
+    assert fields[cd2._REQ_ITEMS_PER_PAGE] == 500
+    assert fields[cd2._REQ_PAGE_NUMBER] == 2
+
+
+def test_fetch_upload_queue_paginates_until_total(monkeypatch):
+    """分页拉取：page 0/1 都请求，收齐 totalCount 后停止。"""
+    pages = {
+        0: _upload_list_result(3, [
+            _upload_item_entry("/c/a.mkv"),
+            _upload_item_entry("/c/b.mkv"),
+        ]),
+        1: _upload_list_result(3, [_upload_item_entry("/c/c.mkv")]),
+    }
+    calls = []
+
+    def fake(base_url, method, payload, token, timeout):
+        fields = {f: v for f, _w, v in cd2._iter_fields(payload)}
+        calls.append(fields)
+        page = fields.get(cd2._REQ_PAGE_NUMBER, 0)
+        return pages.get(page, b""), "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    items = cd2.fetch_upload_queue("http://x:19798", "tok")
+
+    assert [i["dest_path"] for i in items] == ["/c/a.mkv", "/c/b.mkv", "/c/c.mkv"]
+    assert len(calls) == 2
+    assert calls[0].get(cd2._REQ_GET_ALL, 0) == 0
+    assert calls[0].get(cd2._REQ_ITEMS_PER_PAGE) == cd2.UPLOAD_PAGE_SIZE
+    assert calls[1].get(cd2._REQ_PAGE_NUMBER) == 1
+
+
+def test_fetch_upload_queue_stops_on_short_page_without_total(monkeypatch):
+    """totalCount 缺失时，短页即视为最后一页。"""
+    calls = []
+
+    def fake(base_url, method, payload, token, timeout):
+        calls.append(payload)
+        return _upload_list_result(0, [_upload_item_entry("/c/a.mkv")]), "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    items = cd2.fetch_upload_queue("http://x:19798", "tok")
+    assert len(items) == 1
+    assert len(calls) == 1
+
+
+def test_fetch_upload_queue_stops_when_server_repeats_page(monkeypatch):
+    """服务端忽略 pageNumber 反复返回同一页时，必须停止而不是死循环。"""
+    same = _upload_list_result(3, [_upload_item_entry("/c/a.mkv")])
+    calls = []
+
+    def fake(base_url, method, payload, token, timeout):
+        calls.append(payload)
+        return same, "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    items = cd2.fetch_upload_queue("http://x:19798", "tok")
+    assert len(items) == 1
+    assert len(calls) == 2  # page 0 拿到新条目，page 1 全是重复 → 停
+
+
+def test_fetch_upload_queue_falls_back_to_get_all_for_old_cd2(monkeypatch):
+    """旧版 CD2 若分页请求返回空，回退一次 getAll=true 仍能拿到队列。"""
+    calls = []
+
+    def fake(base_url, method, payload, token, timeout):
+        fields = {f: v for f, _w, v in cd2._iter_fields(payload)}
+        calls.append(fields)
+        if fields.get(cd2._REQ_GET_ALL) == 1:
+            return _upload_list_result(1, [_upload_item_entry("/c/a.mkv")]), "", 0
+        return b"", "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    items = cd2.fetch_upload_queue("http://x:19798", "tok")
+    assert len(items) == 1
+    assert len(calls) == 2
+
+
+def test_fetch_upload_queue_empty_when_legacy_get_all_rejected(monkeypatch):
+    """1.2.x 对 getAll=true 报错时，空队列仍是合法结果而不是「查不到」。"""
+    def fake(base_url, method, payload, token, timeout):
+        fields = {f: v for f, _w, v in cd2._iter_fields(payload)}
+        if fields.get(cd2._REQ_GET_ALL) == 1:
+            raise cd2.CloudDrive2Error("CD2 返回 grpc-status=12: getAll not supported")
+        return b"", "", 0
+
+    monkeypatch.setattr(cd2, "call_grpc_web", fake)
+    assert cd2.fetch_upload_queue("http://x:19798", "tok") == []
