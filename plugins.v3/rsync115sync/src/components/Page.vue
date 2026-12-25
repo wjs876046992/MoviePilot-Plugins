@@ -181,12 +181,10 @@
           </div>
         </v-alert>
 
-        <!-- CD2 队列核对状态：独立于观察期块（观察归零时提示也不消失） -->
-        <div v-if="statusData.cd2_query_enabled" class="text-caption mb-2">
-          <template v-if="statusData.cd2_token_set">📤 CD2 队列核对已启用：正在上传的文件不会被判疑似、不会失败计重试次数，也不会被删旧重传。</template>
-          <template v-else>⚠️ CD2 队列核对已开启，但<b>尚未填写 API Token</b>，实际未生效。</template>
-          <span v-if="statusData.cd2_last_error"> · 上次查询失败（已按原判据处理）：{{ statusData.cd2_last_error }}</span>
-          <span v-if="Number(statusData.cd2_backoff_remaining) > 0"> · 查询退避中，约 {{ Math.ceil(Number(statusData.cd2_backoff_remaining) / 60) }} 分钟后重试。</span>
+        <!-- CD2 队列核对状态：独立于观察期块（观察归零时提示也不消失）；
+             未生效/报错/退避等告警统一在上方异常汇总区展示，避免重复渲染 -->
+        <div v-if="statusData.cd2_query_enabled && statusData.cd2_token_set" class="text-caption mb-2">
+          📤 CD2 队列核对已启用：正在上传的文件不会被判疑似、不会失败计重试次数，也不会被删旧重传。
         </div>
 
         <!-- Webhook 入库运行态（第二来源）：只在**收到过请求**时才出现。

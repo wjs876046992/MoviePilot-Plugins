@@ -133,7 +133,7 @@ def test_exception_summary_and_cd2_independent_line():
     # CD2 状态提示不再嵌在 watchingCount 块内（既有测试也会检查）
     idx = TEMPLATE.find("cd2_query_enabled")
     assert idx > 0
-    assert "v-if=\"statusData.cd2_query_enabled\"" in TEMPLATE
+    assert "statusData.cd2_query_enabled && statusData.cd2_token_set" in TEMPLATE
     # Webhook 契约保留
     assert 'v-if="webhookVisible"' in TEMPLATE
     # 异常汇总包含可点击跳转（对账异常 / strm 疑似）

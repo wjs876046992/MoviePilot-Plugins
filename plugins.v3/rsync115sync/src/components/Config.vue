@@ -647,11 +647,9 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'switch'])
 
-const loading = ref(false)
 const saving = ref(false)
 const successMessage = ref(null)
 const error = ref(null)
-const showAdvanced = false // 已废弃：旧高级开关不再门控任何区块（仅保留常量防外部引用报错）
 
 // 六组详细设置：默认全部收起，用 v-show 控制（保留 DOM 便于 Ctrl+F 搜索）
 const groupDefs = [
@@ -678,21 +676,6 @@ function toggleGroup(key) {
 // 映射「更多映射设置」展开状态：按浏览器侧临时键 __uid 存，不写回后端
 const pairExpanded = ref({})
 let __uidCounter = 1
-let __initialSnapshotReady = false
-const _knownPairUids = new Set()
-
-function _assignPairUids(pairs, preserveExisting = false) {
-  const oldUids = []
-  for (const p of pairs || []) {
-    if (p && p.__uid) oldUids.push(p.__uid)
-  }
-  return (pairs || []).map((p, idx) => {
-    if (preserveExisting && _knownPairUids.has(p.__uid)) return p.__uid
-    const chosen = p.__uid || (oldUids[idx] || `puid-${__uidCounter++}`)
-    _knownPairUids.add(chosen)
-    return chosen
-  })
-}
 
 const config = ref({
   enabled: false,
@@ -790,8 +773,6 @@ const preflighting = ref(false)
 const preflightDialog = ref(false)
 const preflightItems = ref([])
 const preflightSnapshot = ref(null)
-const preflightMeta = ref({ noticeCount: 0, unverifiedCount: 0 })
-const healthContainerEl = ref(null)
 
 const visibleHealthItems = computed(() => {
   // 有异常或建议时优先展示非 ok 项；全 ok 时展示前几条正常项供确认
@@ -926,14 +907,6 @@ function onPreflightDialogChange(open) {
   if (!open) returnToEdit()
 }
 
-function _overallOfCounts(items) {
-  const s = new Set((items || []).map((it) => it.level))
-  if (s.has('severe')) return 'severe'
-  if (s.has('unverified')) return 'unverified'
-  if (s.has('notice')) return 'notice'
-  return 'ok'
-}
-
 async function _persistSavedHealthSummary() {
   try {
     const res = await props.api.post('plugin/Rsync115Sync/health_check', {
@@ -1016,7 +989,6 @@ async function saveConfig() {
   const severe = preItems.filter((it) => it.level === 'severe')
   const noticeCount = preItems.filter((it) => it.level === 'notice').length
   const unverifiedCount = preItems.filter((it) => it.level === 'unverified').length
-  preflightMeta.value = { noticeCount, unverifiedCount }
 
   if (severe.length > 0) {
     // 仅严重项触发保存前确认弹窗；注意项和未核实项直接放行保存
@@ -1081,7 +1053,6 @@ function pairTabLabel(pair, idx) {
 
 function addPair() {
   const uid = `puid-${__uidCounter++}`
-  _knownPairUids.add(uid)
   config.value.sync_pairs.push({
     __uid: uid,
     name: '',
@@ -1156,13 +1127,12 @@ async function loadConfig() {
     const res = await props.api.get('plugin/Rsync115Sync/config')
     if (res && res.success && res.data) {
       // 保存成功后重载：按位置保留浏览器临时 __uid（用于映射折叠状态），不写回后端
+      const prevUids = (config.value.sync_pairs || []).map((p) => p && p.__uid)
       Object.assign(config.value, res.data)
-      const uids = _assignPairUids(config.value.sync_pairs, __initialSnapshotReady)
+      const uids = (config.value.sync_pairs || []).map((p, i) => (p && p.__uid) || prevUids[i] || `puid-${__uidCounter++}`)
       config.value.sync_pairs.forEach((p, i) => {
         p.__uid = uids[i]
-        _knownPairUids.add(p.__uid)
       })
-      __initialSnapshotReady = true
       _snapshot = _serializeForDirty()
     }
   } catch (e) {

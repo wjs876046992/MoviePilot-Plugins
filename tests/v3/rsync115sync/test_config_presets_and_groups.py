@@ -124,18 +124,7 @@ def test_uid_lifecycle_in_addpair_loadconfig_and_payload():
     load_fn = load_fn[:load_fn.index("\n}\n") + 2]
     assert "__uid" in load_fn
     assert "p.__uid = uids[i]" in load_fn
-    payload_fn = _fn("_payloadForBackend") if "function _payloadForBackend" in SCRIPT else ""
-    if not payload_fn:
-        m = re.search(r"function _payloadForBackend\(\)\s*\{", SCRIPT)
-        start = m.end() - 1
-        depth = 0
-        for i in range(start, len(SCRIPT)):
-            if SCRIPT[i] == "{": depth += 1
-            elif SCRIPT[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    payload_fn = SCRIPT[m.start():i + 1]
-                    break
+    payload_fn = _fn("_payloadForBackend")
     assert "delete p.__uid" in payload_fn
 
 

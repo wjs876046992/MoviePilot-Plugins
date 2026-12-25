@@ -280,14 +280,19 @@ def test_recent_events_endpoint_clamps_and_degrades():
 
 def test_ignore_event_written_once_in_helper_only():
     helper = _method_src("_add_ignore_rule")
-    assert 'log_event' in helper and 'ignore' in helper
-    for endpoint in ("_api_add_ignore", "_api_strm_ignore"):
-        # _api_strm_ignore 在 strm_ops.py 中，__init__ 里没有时跳过
-        try:
-            src = _method_src(endpoint)
-        except AssertionError:
-            continue
-        assert "'ignore'" not in src or "log_event" not in src
+    assert "log_event" in helper and "ignore" in helper
+    # 两个端点都不应各自再写一次 ignore 事件（_api_add_ignore 在 __init__.py）
+    assert "log_event" not in _method_src("_api_add_ignore")
+    # _api_strm_ignore 定义在 strm_ops.py，用 AST 检查它也不直接写 ignore 事件
+    ops_src = (PLUGIN_DIR / "strm_ops.py").read_text(encoding="utf-8")
+    ops_tree = ast.parse(ops_src)
+    for node in ast.walk(ops_tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_api_strm_ignore":
+            body_src = ast.unparse(node)
+            assert "log_event" not in body_src or "ignore" not in body_src
+            break
+    else:
+        raise AssertionError("未找到 _api_strm_ignore")
 
 
 def test_scheduled_sync_runs_throttled_event_prune():
