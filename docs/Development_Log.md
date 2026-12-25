@@ -6,9 +6,7 @@
 
 ## 目录（按日期倒序）
 
-- 2026-12-25（Rsync115Sync .strm 生成方式选择与交叉验证解耦 · alpha）
-- 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
-- 2026-12-25（Rsync115Sync 保存提示悬浮与移动端列表换行 · alpha）
+- 2026-12-25（Rsync115Sync .strm 生成方式选择与体验优化 v1.1.2）
 - 2026-12-24（Rsync115Sync 共用 strm 目录复制修复 v1.1.1）
 - 2026-12-24（Rsync115Sync 复制刮削伴生文件到 strm 目录 v1.1.0）
 - 2026-12-24（Rsync115Sync 性能优化 v1.0.1）
@@ -34,16 +32,16 @@
 
 ---
 
-- 2026-12-25（Rsync115Sync .strm 生成方式选择与交叉验证解耦 · alpha）
-- 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
-## 2026-12-25（Rsync115Sync CD2 等待预处理状态解析修复 · alpha）
+## 2026-12-25（Rsync115Sync .strm 生成方式选择与体验优化 v1.1.2）
 
 **涉及插件：** Rsync115Sync
 
-- **问题**：`cd2.parse_upload_list` 把缺失的 `statusEnum`（字段 8）缺省值设为 -1。proto3 默认值为 0 时不编码进字节流，导致 CD2 前 10 秒「等待预处理」（statusText=`WaitingforPreprocessing`）的任务解析成未知状态，不在 `IN_FLIGHT_STATUSES` 中，失去在传豁免与删旧重传保护（2026-12-25 在 NAS CD2 1.1.2 上实测确认）。
-- **修复**：缺省状态改为 `STATUS_WAITFOR_PREPROCESSING`（0）。
-- **alpha 约定**：版本字段保持 `1.1.1` 不动，不发市场、不部署 NAS；本次仅改后端 Python，无需重建 `dist/`。
-- **测试**：新增 3 条回归测试（省略字段 8 的解析、在传保护归属、显式 0 解析）；`test_cd2_query.py` + `test_cd2_settlement.py` 共 39 条通过；插件无后端测试与基线失败集完全一致（新增 3 条通过）。
+- 将 alpha 测试的两批改动合并为正式版 v1.1.2：
+  - 新增 `.strm` 生成方式选择（`strm_generator`：p115 / external）：选 external（如 LitePan）时 `_helper_health` / `_helper_health_check` / `_strm_helper_ready` / `_api_strm_generate` 短路，不检测助手、不弹助手告警、隐藏补生成按钮；关闭 `strm_check_enabled` 时成功文件直接落 `done`，遗留观察条目由 `_retire_strm_watch_if_disabled` 结清（清理闸门仍要求 `.strm` 存在）；自包含方法零助手引用，`test_helper_dependency_boundary.py` 契约保持；
+  - 修复 `cd2.parse_upload_list` 将缺失 `statusEnum`（proto3 默认 0 省略编码，`WaitingforPreprocessing` 阶段）解析为 -1、脱离 `IN_FLIGHT_STATUSES` 的问题，缺省改为 `STATUS_WAITFOR_PREPROCESSING`；
+  - 保存提示 Teleport 到 body 固定悬浮在视口顶部居中；移动端列表文件名换行完整显示。
+- **版本更新**：`1.1.1` → `1.1.2`，五处版本字段与索引 `history` 对齐，重建前端 `dist/`。
+- **测试**：新增 `test_strm_generator_choice.py`（15 条）、CD2 状态解析 3 条及前端静态断言；无后端测试失败集合与基线一致；`compileall`、联邦 CSS 门禁、严格版本门禁通过。
 
 ---
 
