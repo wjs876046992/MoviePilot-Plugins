@@ -710,8 +710,10 @@ def test_pair_fields_fully_expanded_and_layout():
 
     strm_pos = body.find("pair.strm_dir")
     pan_pos = body.find("pair.pan_dir")
-    assert 'sm="6"' in body[max(0, strm_pos - 300):strm_pos]
-    assert 'sm="6"' in body[max(0, pan_pos - 300):pan_pos]
+    # 场景感知标签分三支（staging 必填 / sidecar 建议 / 其它可选），
+    # 标签最长约 70 字，回溯窗口放宽到 600 字符仍验证「sm=6 紧跟标签」的不变量
+    assert 'sm="6"' in body[max(0, strm_pos - 600):strm_pos]
+    assert 'sm="6"' in body[max(0, pan_pos - 600):pan_pos]
     all_ext_pos = body.find("pair.all_ext")
     assert all_ext_pos > strm_pos and all_ext_pos > pan_pos
 

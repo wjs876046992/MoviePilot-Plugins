@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
-import App from './__federation_expose_Page-5gHYkAN3.js';
+import App from './__federation_expose_Page-EscZ8xJk.js';
 
 true&&(function polyfill() {
   const relList = document.createElement("link").relList;

@@ -116,7 +116,11 @@
                     <div class="settings-group-card radius-sm pa-3">
                       <v-row density="compact">
                         <v-col cols="12" sm="6">
-                          <div class="stacked-label text-caption text-medium-emphasis">strm 目录（可选，用于上传结果交叉验证 / 刮削文件复制目标）</div>
+                          <div class="stacked-label text-caption text-medium-emphasis">
+                            <template v-if="pairSceneOf(pair) === 'staging'">strm 目录（必填：清理确认依据，确认 .strm 生成后删除源文件）</template>
+                            <template v-else-if="pairSceneOf(pair) === 'sidecar'">strm 目录（建议填写：刮削伴生文件的复制目标）</template>
+                            <template v-else>strm 目录（可选，用于上传结果交叉验证 / 刮削文件复制目标）</template>
+                          </div>
                           <v-text-field
                             v-model="pair.strm_dir"
                             variant="outlined"
@@ -738,6 +742,11 @@ function presetOf(pair) {
   return 'custom'
 }
 
+// 按当前开关组合推断所属场景（staging/sidecar/keep/custom），供标签与加载展开用
+function pairSceneOf(pair) {
+  return presetOf(pair)
+}
+
 function applyPreset(pair, key) {
   const vals = SCENE_PRESETS[key]
   if (!vals || !pair) return // 自定义项或被禁用项直接忽略，绝不改写
@@ -1137,6 +1146,11 @@ async function loadConfig() {
       const uids = (config.value.sync_pairs || []).map((p, i) => (p && p.__uid) || prevUids[i] || `puid-${__uidCounter++}`)
       config.value.sync_pairs.forEach((p, i) => {
         p.__uid = uids[i]
+        // R9: 已保存为「中转库/刮削同步」的映射，加载后自动展开更多设置，
+        // 直接露出 strm 目录；用户手动收起后不再强制展开。
+        if (pairSceneOf(p) === 'staging' || pairSceneOf(p) === 'sidecar') {
+          pairExpanded.value[p.__uid] = true
+        }
       })
       _snapshot = _serializeForDirty()
     }
