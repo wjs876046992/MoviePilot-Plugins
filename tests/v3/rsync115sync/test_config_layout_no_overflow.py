@@ -641,140 +641,84 @@ def _script(src: str) -> str:
 
 def test_advanced_zone_is_collapsed_by_default():
     """
-    高级设置必须**默认收起**，且用 `v-show` 而不是 `v-if`。
+    详细设置六组必须**默认收起**，且用 `v-show` 而不是 `v-if`。
 
-    ## 为什么（用户反馈）
-
-    「现在使用起来过于复杂，尤其是一些文字说明，太长了，怎么能让用户快速上手」
-    —— 配置页曾有 43 个控件全部平铺，新用户首屏要滚很久才能看到「保存」。
-
-    分级的做法是：首屏只留「要不要用 / 同步哪些目录 / 等多久」这三类决策，
-    其余（调度、超时、排除规则、限流、strm 参数）收进一个总开关后面。
-
-    ⚠️ 三条约束各自对应一种退化：
-
-    1. **默认 false**：若默认展开，等于什么都没做。
-    2. **用 v-show 不是 v-if**：折叠后内容仍要在 DOM 里 —— 用户排查配置时
-       会直接 Ctrl+F 搜「cron」「限流」这类词，移除 DOM 会让搜索无结果。
-       与 CollapsibleNote 是同一取向。
-    3. **高级区必须真的被包起来**：只加一个开关、却忘了给各区加 `v-show`，
-       开关就成了摆设（点它什么都不变），而这在视觉上"看起来一切正常"。
+    新版分级（首屏极简）：
+    1. 首屏只留总开关、映射卡片（备注/源/目标/场景）、`.strm` 生成方式与健康自检；
+    2. 其余参数按用途收进六个 `v-show="openGroups.<key>"` 分组，初值全部 false；
+    3. 不用 `v-if` 或 `<v-expansion-panels>`：保留 DOM，Ctrl+F 搜关键词仍能命中；
+    4. 旧的单一 `showAdvanced` 总开关不再门控任何配置块。
     """
     src = _read_component("Config.vue")
     script = _script(src)
-
-    # ⚠️ 判据从「字面量 ref(false)」改为「首次使用者的默认值是 false」。
-    #
-    # 原断言绑死了 `const showAdvanced = ref(false)`，而该开关现在**持久化到
-    # localStorage**（见下方说明）—— 一行写法变了，但「新用户默认收起」这个
-    # 真正要保护的行为没变。把测试绑在写法上，会在一次合法的实现调整里
-    # 报出一条假红；本项目已多次记录这类"哨兵比被测代码更脆弱"的教训。
-    #
-    # 现在断言两件事：
-    #   1. 初值来自 `_readAdvanced()`，而该函数在"读不到"时返回 false；
-    #   2. 没有把默认值悄悄改成 true。
-    assert re.search(r"const showAdvanced = ref\(", script), (
-        "未找到 showAdvanced 的声明"
-    )
-    assert re.search(r"return localStorage\.getItem\(ADV_KEY\) === '1'", script), (
-        "showAdvanced 的持久化读取必须只在存过 '1' 时为真 —— 否则新用户一进来就是展开的"
-    )
-    assert re.search(r"\}\s*catch\s*\(_e\)\s*\{\s*return false", script), (
-        "localStorage 读取失败时必须回退为 false（隐私模式/禁用存储）—— "
-        "回退成 true 会让分级在所有受限环境下失效"
-    )
-    assert "const showAdvanced = ref(true)" not in script, (
-        "高级设置总开关不得默认展开，否则分级等于没做"
-    )
-
     body = src[src.find("<template>"):src.rfind("</template>")]
-    assert 'v-show="showAdvanced"' in body, (
-        "高级区必须用 v-show=\"showAdvanced\" 控制 —— 不要用 v-if（折叠后仍需可搜索）"
-    )
-    assert 'v-if="showAdvanced"' not in body, (
-        "高级区不得用 v-if：内容会被移出 DOM，Ctrl+F 搜不到关键词"
-    )
 
-    # 高级区必须覆盖到这几个被认为「不该占用首屏」的模块。
-    #
-    # ⚠️ 「strm 交叉验证」已从本清单移除（v0.5.7）：它的核心项 ——
-    # 宽限期与 CD2 队列核对 —— 被上移到首屏，因为启用它的入口（映射里的
-    # 「strm 目录」）本来就在首屏，用户填完却找不到配套的开关。
-    # 该模块仍有**部分**内容属于高级区（催办提醒），下面单独断言。
-    for marker in ("CD2 核心过滤与防假死参数", "上传限流与风控退避"):
-        idx = body.find(marker)
-        assert idx > 0, f"未找到高级区标记「{marker}」"
-        window = body[max(0, idx - 300):idx + 300]
-        assert "showAdvanced" in window, (
-            f"「{marker}」没有处在 showAdvanced 的控制范围内 —— "
-            f"它会仍然出现在首屏，分级对用户就是失效的"
+    m = re.search(r"const openGroups = ref\(\{(.*?)\}\)", script, re.S)
+    assert m, "未找到 openGroups 声明"
+    for key in ("ingest", "rate", "retry", "filter", "strm", "sidecar"):
+        assert re.search(rf"{key}:\s*false", m.group(1)), (
+            f"详细设置分组 {key} 默认必须为 false（收起）"
         )
 
-    # strm 模块：核心项必须**在**首屏，催办提醒仍属高级区。
-    for first_screen in ("启用 strm 交叉验证", "观察宽限期（分钟）",
-                         "上传中文件不判疑似（查询 CD2 队列）"):
-        idx = body.find(first_screen)
-        assert idx > 0, f"未找到「{first_screen}」"
-        # 该设置行本身不得带 v-show（向上找最近一个 setting-row 的开标签）
-        head = body[:idx]
-        row = None
-        for m in re.finditer(r"<div class=\"(setting-row[^\"]*)\"[^>]*>", head):
-            row = m
-        assert row, f"「{first_screen}」之前没有 setting-row"
-        assert "showAdvanced" not in row.group(0), (
-            f"「{first_screen}」必须首屏可见 —— 它是启用/调参的入口，"
-            f"藏进高级区会让用户以为功能不存在"
-        )
+    assert 'v-show="openGroups.' in body, "详细设置分组必须用 v-show 控制"
+    assert 'v-show="showAdvanced"' not in body, "不再使用旧的 showAdvanced 总开关"
+    assert 'v-if="showAdvanced"' not in body
+    assert "<v-expansion-panels" not in body
 
-    idx = body.find("未解决疑似异常催办提醒")
-    assert idx > 0, "未找到「未解决疑似异常催办提醒」"
-    window = body[max(0, idx - 400):idx + 200]
-    assert "showAdvanced" in window, (
-        "催办提醒属于「用一段时间后才想调」的参数，应留在高级区"
-    )
+    # 首屏（「详细设置」分组标题之前）只允许 R4 控件
+    detail_idx = body.find("详细设置\n")
+    if detail_idx < 0:
+        detail_idx = body.find("详细设置\r\n")
+    if detail_idx < 0:
+        # 按文本节点定位「默认收起，一般无需改动」副标题
+        detail_idx = body.find("默认收起，一般无需改动")
+    assert detail_idx > 0, "未找到「详细设置」区块边界"
+    # 副标题在组 1 标题之前；往前退到「详细设置」行所在 div
+    first_screen = body[:detail_idx]
+    for wanted in ("config.enabled", "pair.name", "pair.src", "pair.dest",
+                   "presetOf(pair)", "config.strm_generator", "健康自检"):
+        assert wanted in first_screen, f"首屏缺少应有控件：{wanted}"
+    for forbidden in ("config.delay_hours", "config.cron", "config.upload_batch_size",
+                      "config.strm_grace_minutes", "config.cd2_api_url"):
+        assert forbidden not in first_screen, (
+            f"{forbidden} 不应出现在首屏，应放进下方详细设置分组"
+        )
 
 
 def test_pair_fields_fully_expanded_and_layout():
     """
-    目录映射任务板块默认全部展开，无多余折叠层级，布局符合直觉：
-    1. 不设「高级设置」独立折叠抓手（映射任务板块默认全部展开，无需内嵌折叠）；
-    2. strm 目录与网盘目录并排处于同一行（sm="6"）；
-    3. 「同步所有文件类型」置于映射卡片底部（在 strm 目录与网盘目录之后）；
-    4. 提交前剥离浏览器侧临时键（UI 状态不污染 sync_pairs）。
+    映射卡片：备注/源/目标/场景在首屏，strm 目录等其余字段位于「更多映射设置」折叠容器内。
+
+    钉住的不变量：
+    1. strm_dir / pan_dir / all_ext / cleanup_source / copy_sidecars 全部在
+       `v-show="isPairExpanded(pair)"` 容器内（折叠收起但 DOM 保留）；
+    2. strm 目录与网盘目录各占 sm="6"，all_ext 位于它们之后；
+    3. 场景计算使用 `:model-value="presetOf(pair)"`，不往 pair 写入 scene/preset 持久化键；
+    4. 提交前剥离浏览器侧 `__uid`。
     """
     src = _read_component("Config.vue")
     script = _script(src)
     body = src[src.find("<template>"):src.rfind("</template>")]
 
-    # 1. 映射任务板块内不再有高级设置折叠
-    assert "isPairAdvanced" not in script, (
-        "映射板块要求默认全部展开、无高级设置折叠，不应再残留 isPairAdvanced 状态"
-    )
-    assert "pair-advanced-head" not in body, (
-        "映射卡片内不应残留「高级设置」折叠标题按钮"
-    )
+    fold_pos = body.find('v-show="isPairExpanded(pair)"')
+    assert fold_pos > 0, "未找到按映射控制的更多设置 v-show 容器"
 
-    # 2. strm 目录和网盘目录放一行（同一 v-row 内各占 6 列）
+    for field in ("pair.strm_dir", "pair.pan_dir", "pair.all_ext",
+                  "pair.cleanup_source", "pair.copy_sidecars"):
+        pos = body.find(field)
+        assert pos > fold_pos, f"{field} 应位于「更多映射设置」折叠容器内"
+
     strm_pos = body.find("pair.strm_dir")
     pan_pos = body.find("pair.pan_dir")
-    assert strm_pos > 0 and pan_pos > 0, "未找到 strm_dir 或 pan_dir 字段"
-
-    strm_window = body[max(0, strm_pos - 300):strm_pos]
-    pan_window = body[max(0, pan_pos - 300):pan_pos]
-    assert 'sm="6"' in strm_window, "strm 目录应设为 sm=\"6\" 与网盘目录并排"
-    assert 'sm="6"' in pan_window, "网盘目录应设为 sm=\"6\" 与 strm 目录并排"
-
-    # 3. 「同步所有文件类型」放最下面（位置在 strm_dir 和 pan_dir 之后）
+    assert 'sm="6"' in body[max(0, strm_pos - 300):strm_pos]
+    assert 'sm="6"' in body[max(0, pan_pos - 300):pan_pos]
     all_ext_pos = body.find("pair.all_ext")
-    assert all_ext_pos > 0, "未找到 pair.all_ext 字段"
-    assert all_ext_pos > strm_pos and all_ext_pos > pan_pos, (
-        "「同步所有文件类型」必须放在 strm 目录与网盘目录之后（卡片最底部）"
-    )
+    assert all_ext_pos > strm_pos and all_ext_pos > pan_pos
 
-    # 4. 提交前必须剥离浏览器侧的临时键
-    assert "_payloadForBackend" in script or "delete p.__uid" in script, (
-        "提交前剥离临时键的处理缺失，UI 状态会泄漏进后端配置"
-    )
+    assert ':model-value="presetOf(pair)"' in body
+    assert 'v-model="pair.scene"' not in body
+    assert 'v-model="pair.preset"' not in body
+    assert "_payloadForBackend" in script or "delete p.__uid" in script
 
 
 def test_previously_missing_settings_are_now_exposed():

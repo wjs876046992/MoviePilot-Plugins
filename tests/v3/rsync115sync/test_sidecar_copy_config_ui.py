@@ -53,9 +53,12 @@ def test_global_extension_input_is_stacked_and_not_behind_advanced():
     assert 'label=' not in field
 
     pos_field = _CONFIG_VUE.index('v-model="config.sidecar_copy_extensions"')
-    pos_loop = _CONFIG_VUE.index('v-for="(pair, idx) in config.sync_pairs"')
-    assert pos_field < pos_loop
-    # 外层卡片容器也没有挂 v-if="showAdvanced"
+    # 位于「详细设置 → 刮削伴生文件复制」分组的 v-show 容器内（不依赖 showAdvanced）
+    sidecar_container_pos = _CONFIG_VUE.index('v-show="openGroups.sidecar"')
+    assert sidecar_container_pos < pos_field, "全局扩展名输入框应放在组 6（刮削伴生文件复制）内"
+    # 不包在 per-pair 的映射循环体内（不在 pair 循环内重复渲染）
+    pos_loop_end = _CONFIG_VUE.index("</v-window-item>")
+    assert pos_field > pos_loop_end, "全局扩展名不应重复出现在每张映射卡片内"
     card_open = _CONFIG_VUE.rfind('<div class="settings-group-card', 0, pos_field)
     assert card_open > 0 and "showAdvanced" not in _CONFIG_VUE[card_open:pos_field]
 
