@@ -1,7 +1,7 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { _ as _export_sfc, C as CollapsibleNote } from './CollapsibleNote-Dm7CLcF_.js';
 
-const {createTextVNode:_createTextVNode,resolveComponent:_resolveComponent,withCtx:_withCtx,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,createElementBlock:_createElementBlock,vShow:_vShow,withDirectives:_withDirectives,renderList:_renderList,Fragment:_Fragment} = await importShared('vue');
+const {createTextVNode:_createTextVNode,resolveComponent:_resolveComponent,withCtx:_withCtx,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,createElementBlock:_createElementBlock,Teleport:_Teleport,vShow:_vShow,withDirectives:_withDirectives,renderList:_renderList,Fragment:_Fragment} = await importShared('vue');
 
 
 const _hoisted_1 = { class: "plugin-config h-100" };
@@ -9,7 +9,9 @@ const _hoisted_2 = { class: "header-icon-box mr-3" };
 const _hoisted_3 = { class: "d-flex align-center ga-2 mr-1" };
 const _hoisted_4 = {
   key: 0,
-  class: "card-pad-x pt-3"
+  class: "config-toast",
+  role: "status",
+  "aria-live": "polite"
 };
 const _hoisted_5 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
 const _hoisted_6 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
@@ -578,40 +580,42 @@ return (_ctx, _cache) => {
           ]),
           _: 1
         }),
-        (successMessage.value || error.value)
-          ? (_openBlock(), _createElementBlock("div", _hoisted_4, [
-              (successMessage.value)
-                ? (_openBlock(), _createBlock(_component_v_alert, {
-                    key: 0,
-                    type: "success",
-                    variant: "tonal",
-                    class: "radius-sm mb-2",
-                    closable: "",
-                    "onClick:close": _cache[1] || (_cache[1] = $event => (successMessage.value = null))
-                  }, {
-                    default: _withCtx(() => [
-                      _createTextVNode(_toDisplayString(successMessage.value), 1)
-                    ]),
-                    _: 1
-                  }))
-                : _createCommentVNode("", true),
-              (error.value)
-                ? (_openBlock(), _createBlock(_component_v_alert, {
-                    key: 1,
-                    type: "error",
-                    variant: "tonal",
-                    class: "radius-sm mb-2",
-                    closable: "",
-                    "onClick:close": _cache[2] || (_cache[2] = $event => (error.value = null))
-                  }, {
-                    default: _withCtx(() => [
-                      _createTextVNode(_toDisplayString(error.value), 1)
-                    ]),
-                    _: 1
-                  }))
-                : _createCommentVNode("", true)
-            ]))
-          : _createCommentVNode("", true),
+        (_openBlock(), _createBlock(_Teleport, { to: "body" }, [
+          (successMessage.value || error.value)
+            ? (_openBlock(), _createElementBlock("div", _hoisted_4, [
+                (successMessage.value)
+                  ? (_openBlock(), _createBlock(_component_v_alert, {
+                      key: 0,
+                      type: "success",
+                      variant: "tonal",
+                      class: "radius-sm mb-2",
+                      closable: "",
+                      "onClick:close": _cache[1] || (_cache[1] = $event => (successMessage.value = null))
+                    }, {
+                      default: _withCtx(() => [
+                        _createTextVNode(_toDisplayString(successMessage.value), 1)
+                      ]),
+                      _: 1
+                    }))
+                  : _createCommentVNode("", true),
+                (error.value)
+                  ? (_openBlock(), _createBlock(_component_v_alert, {
+                      key: 1,
+                      type: "error",
+                      variant: "tonal",
+                      class: "radius-sm mb-2",
+                      closable: "",
+                      "onClick:close": _cache[2] || (_cache[2] = $event => (error.value = null))
+                    }, {
+                      default: _withCtx(() => [
+                        _createTextVNode(_toDisplayString(error.value), 1)
+                      ]),
+                      _: 1
+                    }))
+                  : _createCommentVNode("", true)
+              ]))
+            : _createCommentVNode("", true)
+        ])),
         _createVNode(_component_v_card_text, { class: "config-body card-pad-x py-4 overflow-y-auto" }, {
           default: _withCtx(() => [
             _createElementVNode("div", _hoisted_5, [
@@ -1969,6 +1973,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-dae90622"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9fa081d0"]]);
 
 export { Config as default };

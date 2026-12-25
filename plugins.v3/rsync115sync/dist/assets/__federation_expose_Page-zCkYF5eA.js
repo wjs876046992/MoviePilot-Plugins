@@ -132,7 +132,7 @@ const _hoisted_62 = {
 };
 const _hoisted_63 = { class: "list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0" };
 const _hoisted_64 = { class: "overflow-hidden" };
-const _hoisted_65 = { class: "font-weight-bold text-body-2 text-truncate" };
+const _hoisted_65 = { class: "list-row-title font-weight-bold text-body-2" };
 const _hoisted_66 = { class: "text-caption text-medium-emphasis mt-0.5" };
 const _hoisted_67 = {
   key: 0,
@@ -210,7 +210,7 @@ const _hoisted_98 = {
 };
 const _hoisted_99 = { class: "list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0" };
 const _hoisted_100 = { class: "overflow-hidden" };
-const _hoisted_101 = { class: "font-weight-bold text-body-2 text-truncate" };
+const _hoisted_101 = { class: "list-row-title font-weight-bold text-body-2" };
 const _hoisted_102 = { class: "text-caption text-medium-emphasis mt-0.5" };
 const _hoisted_103 = { class: "list-row-actions d-flex align-center flex-wrap ga-1 flex-shrink-0" };
 const _hoisted_104 = {
@@ -220,7 +220,7 @@ const _hoisted_104 = {
 const _hoisted_105 = { class: "d-flex flex-column ga-2" };
 const _hoisted_106 = { class: "list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0" };
 const _hoisted_107 = { class: "overflow-hidden" };
-const _hoisted_108 = { class: "font-weight-bold text-body-2 text-warning text-truncate" };
+const _hoisted_108 = { class: "list-row-title font-weight-bold text-body-2 text-warning" };
 const _hoisted_109 = { class: "text-caption text-medium-emphasis mt-0.5" };
 const _hoisted_110 = {
   key: 2,
@@ -247,7 +247,7 @@ const _hoisted_121 = {
   class: "d-flex flex-column ga-2"
 };
 const _hoisted_122 = { class: "list-row-main overflow-hidden mr-sm-3 mr-0" };
-const _hoisted_123 = { class: "font-weight-bold text-body-2 text-truncate" };
+const _hoisted_123 = { class: "list-row-title font-weight-bold text-body-2" };
 const _hoisted_124 = { class: "text-caption text-medium-emphasis mt-0.5" };
 const _hoisted_125 = { key: 0 };
 const _hoisted_126 = { class: "list-row-actions d-flex align-center flex-wrap ga-1 flex-shrink-0" };
@@ -2549,7 +2549,7 @@ return (_ctx, _cache) => {
                                 : _createCommentVNode("", true),
                               _createElementVNode("div", _hoisted_78, [
                                 _createElementVNode("div", {
-                                  class: _normalizeClass(["font-weight-bold text-body-2 text-truncate", entry.kind === 'missing' ? 'text-error' : 'text-warning'])
+                                  class: _normalizeClass(["list-row-title font-weight-bold text-body-2", entry.kind === 'missing' ? 'text-error' : 'text-warning'])
                                 }, _toDisplayString(entry.file), 3),
                                 _createElementVNode("div", _hoisted_79, _toDisplayString(entry.kind === 'missing' ? '本地已入库，但 115 网盘端尚未同步到位' : '目标端大小不一致，传输中途断流'), 1)
                               ])
@@ -3989,6 +3989,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-abc2e200"]]);
+const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ff7c13ae"]]);
 
 export { App as default };

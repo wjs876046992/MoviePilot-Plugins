@@ -53,15 +53,20 @@
         </template>
       </v-card-item>
 
-      <!-- 状态提醒条 -->
-      <div v-if="successMessage || error" class="card-pad-x pt-3">
-        <v-alert v-if="successMessage" type="success" variant="tonal" class="radius-sm mb-2" closable @click:close="successMessage = null">
-          {{ successMessage }}
-        </v-alert>
-        <v-alert v-if="error" type="error" variant="tonal" class="radius-sm mb-2" closable @click:close="error = null">
-          {{ error }}
-        </v-alert>
-      </div>
+      <!-- 保存成功/失败提示：固定悬浮在视口顶部，不随表单滚动。
+           此前提示条夹在标题栏与表单主体之间，表单很长时用户滚到下方点保存，
+           提示出现在滚动区顶部之外，必须滑回最上面才能看到。
+           用 Teleport 挂到 body，避免宿主弹窗过渡期间的 transform 改变 fixed 的定位基准。 -->
+      <Teleport to="body">
+        <div v-if="successMessage || error" class="config-toast" role="status" aria-live="polite">
+          <v-alert v-if="successMessage" type="success" variant="tonal" class="radius-sm mb-2" closable @click:close="successMessage = null">
+            {{ successMessage }}
+          </v-alert>
+          <v-alert v-if="error" type="error" variant="tonal" class="radius-sm mb-2" closable @click:close="error = null">
+            {{ error }}
+          </v-alert>
+        </div>
+      </Teleport>
 
       <!-- 表单主体滚动区 -->
       <v-card-text class="config-body card-pad-x py-4 overflow-y-auto">
@@ -1339,6 +1344,24 @@ onMounted(() => {
   position: sticky;
   bottom: 0;
   z-index: 3;
+}
+/* 保存反馈浮层：固定在视口顶部，任何滚动位置都能立刻看到。
+   Teleport 到 body 后不受宿主弹窗 transform / overflow 的影响；
+   z-index 需高于 Vuetify 弹窗（约 2400）才能盖在配置弹窗之上。
+   pointer-events 只放开提示条本身，避免透明外框挡住下方表单点击。 */
+.config-toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10000;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  pointer-events: none;
+}
+.config-toast :deep(.v-alert) {
+  pointer-events: auto;
 }
 
 .header-icon-box {

@@ -219,3 +219,30 @@ def test_does_not_touch_host_overflow():
         f"不得用 :deep() 改宿主的 overflow（{bad}）—— 实测放开宿主那两层会让底栏"
         f"失效；且后代选择器够不到祖先，是死代码"
     )
+
+
+def test_save_feedback_is_fixed_to_viewport():
+    """
+    保存成功/失败提示必须固定在视口顶部，不随表单滚动。
+
+    此前提示条夹在标题栏与表单主体之间，表单很长时用户滚到下方点保存，
+    提示出现在滚动区顶部之外，必须滑回最上面才能看到。
+    Teleport 到 body 还避免了宿主弹窗过渡期间的 transform 改变 fixed 定位基准。
+    """
+    raw = _config_vue()
+    src = _strip_comments(raw)
+
+    tele = re.search(r'<Teleport\s+to="body">(.*?)</Teleport>', src, re.DOTALL)
+    assert tele, "保存反馈必须 Teleport 到 body，避免宿主弹窗 transform 影响 fixed 定位"
+    assert "successMessage" in tele.group(1), "Teleport 内缺少保存成功提示"
+    assert "error" in tele.group(1), "Teleport 内缺少保存失败提示"
+
+    blocks = [m.group(1) for m in
+              re.finditer(r"\.config-toast\s*\{(.*?)\}", src, re.DOTALL)]
+    assert blocks, "找不到 .config-toast 规则"
+    css = "\n".join(blocks)
+    assert "position: fixed" in css, ".config-toast 必须 fixed 定位，否则仍随表单滚走"
+    assert "z-index:" in css, "浮层需要高于配置弹窗的 z-index 才能盖在其上"
+    assert "pointer-events: none" in css and ":deep(.v-alert)" in src, (
+        "浮层外框不能挡住下方表单点击，应只放开提示条本身的 pointer-events"
+    )

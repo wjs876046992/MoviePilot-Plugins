@@ -5805,6 +5805,41 @@ INFO [Rsync115Sync] 认领钩子已注册（webhook_parser 已向宿主声明）
 
 ---
 
+## 未发版（alpha）保存提示固定悬浮与移动端列表文件名换行
+
+> alpha 标记：本次不占版本号，五个版本字段保持 `1.1.1`，索引 `history` 不动；
+> 不触发 `Plugin Release`、不发布市场。前端 `dist/` 按 Vue 模式例外照常重建。
+
+### 问题
+
+1. 配置页「配置已成功保存！」提示条夹在标题栏与表单主体之间：表单很长、用户滚到
+   下方点保存时，提示出现在滚动区顶部之外，必须滑回最上面才能看到。
+2. 手机端看板四个列表（冷却队列、异常清单、待清理、已忽略）里的文件名带
+   `text-truncate`（Vuetify 定义为 `white-space: nowrap !important`），
+   窄屏被单行省略，剧集文件名只剩开头几个字符，无法辨认具体哪一集。
+
+### 做法
+
+- **保存提示**：模板改用 `<Teleport to="body">` 挂到 `body` 末尾，外层容器
+  `.config-toast` 用 `position: fixed; top: 16px; left: 50%` 居中悬浮于视口顶部。
+  Teleport 是为了避开宿主弹窗过渡期间的 `transform`（祖先有 transform 时 `fixed`
+  会退化为相对该祖先定位）。`z-index: 10000` 高于 Vuetify 弹窗层级；外层
+  `pointer-events: none` 仅让 `.v-alert` 自身可点，避免挡住表单点击；保留可手动关闭。
+- **列表换行**：五个文件名位置统一改用 `.list-row-title`（待清理列表原本已有
+  `wrap-anywhere`，保持不变）。桌面端 `.list-row-title` 仍为单行省略；移动端
+  `@media (max-width: 599.98px)` 中改为 `white-space: normal` + `word-break: break-all`
+  + `overflow-wrap: anywhere`，并给 `.list-row-main` 的内层文字容器补 `min-width: 0`、
+  文字外层 `flex: 1 1 auto`，保证 flex 子项允许收缩、占满整行而不溢出卡片。
+
+### 测试
+
+- `test_config_height_chain.py` 新增 `test_save_feedback_is_fixed_to_viewport`：
+  断言 Teleport 到 body、`.config-toast` 为 fixed、z-index 与 pointer-events 组合。
+- 新增 `test_mobile_list_wrap.py`：断言四个列表标题不再用 `text-truncate`、
+  均使用 `.list-row-title`（或待清理的 `wrap-anywhere`），移动端媒体查询内
+  换行与内层容器收缩规则齐全；桌面端仍保留省略。
+- 相关前端布局/模板引用无后端测试 39 条通过；`pnpm build` 与联邦 CSS 门禁通过。
+
 ## 1.1.1 共用 strm 目录的映射无法开启刮削文件复制
 
 ### 问题

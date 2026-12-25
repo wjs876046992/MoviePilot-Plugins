@@ -528,7 +528,7 @@
                   @update:model-value="toggleSelect(item.key, item.state)"
                 ></v-checkbox>
                 <div class="overflow-hidden">
-                  <div class="font-weight-bold text-body-2 text-truncate">{{ item.key }}</div>
+                  <div class="list-row-title font-weight-bold text-body-2">{{ item.key }}</div>
                   <div class="text-caption text-medium-emphasis mt-0.5">
                     <!-- v0.8.0：`/queue`（唯一提供 enter_time 的端点）已删除，
                          `/items` 从不下发这个字段 —— 此前这里渲染成永久的空串。
@@ -645,7 +645,7 @@
                 ></v-checkbox>
                 <div class="overflow-hidden">
                   <div
-                    class="font-weight-bold text-body-2 text-truncate"
+                    class="list-row-title font-weight-bold text-body-2"
                     :class="entry.kind === 'missing' ? 'text-error' : 'text-warning'"
                   >{{ entry.file }}</div>
                   <div class="text-caption text-medium-emphasis mt-0.5">
@@ -941,7 +941,7 @@
               <div v-for="entry in watchingPaged.slice" :key="'w-' + entry.key" class="queue-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
                 <div class="list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0">
                   <div class="overflow-hidden">
-                    <div class="font-weight-bold text-body-2 text-truncate">{{ entry.key }}</div>
+                    <div class="list-row-title font-weight-bold text-body-2">{{ entry.key }}</div>
                     <div class="text-caption text-medium-emphasis mt-0.5">
                       <template v-if="entry.clock === 'gen'">
                         已请 strm 助手补生成，等待新生成的 .strm 出现
@@ -1000,7 +1000,7 @@
                     @update:model-value="toggleSelect(key, 'suspect')"
                   ></v-checkbox>
                   <div class="overflow-hidden">
-                    <div class="font-weight-bold text-body-2 text-warning text-truncate">{{ key }}</div>
+                    <div class="list-row-title font-weight-bold text-body-2 text-warning">{{ key }}</div>
                     <div class="text-caption text-medium-emphasis mt-0.5">
                       <!-- 走到这条分支说明补生成**请求过**且重新计时的窗口也走完了，
                            亦即「生成动作做过而指针文件仍不出现」。但依然不能写成
@@ -1207,7 +1207,7 @@
           <div v-if="ignoredList.length" class="d-flex flex-column ga-2">
             <div v-for="rule in ignoredPaged.slice" :key="'i-' + rule.rule" class="queue-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
               <div class="list-row-main overflow-hidden mr-sm-3 mr-0">
-                <div class="font-weight-bold text-body-2 text-truncate">{{ rule.rule }}</div>
+                <div class="list-row-title font-weight-bold text-body-2">{{ rule.rule }}</div>
                 <div class="text-caption text-medium-emphasis mt-0.5">
                   {{ rule.match === 'exact' ? '精确匹配' : '包含匹配' }}
                   · 加入于 {{ rule.created_at }}
@@ -2591,6 +2591,14 @@ onUnmounted(() => {
   background: rgb(var(--v-theme-surface));
   border: 1px solid rgba(var(--v-theme-on-surface), 0.07);
 }
+/* 列表条目标题：桌面端单行省略，避免超长路径撑破卡片；
+   移动端在媒体查询中改为换行完整显示（剧集文件名太长，截断后无法辨认）。 */
+.list-row-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .batch-bar {
   border-top: 1px dashed rgba(var(--v-theme-on-surface), 0.14);
 }
@@ -2681,6 +2689,23 @@ onUnmounted(() => {
   /* 列表行在窄屏改为纵向堆叠后，左侧信息区需占满整行 */
   .list-row-main {
     width: 100%;
+    min-width: 0;
+  }
+  /* 文件名换行完整显示：窄屏下不再单行截断（剧集文件名常含剧名+季+集+分辨率，
+     单行省略后只剩开头，用户无法辨认是哪一集）。内层文字容器必须能收缩并占满
+     剩余宽度，否则 nowrap 取消后仍会被 flex 的 min-width:auto 撑出卡片。 */
+  .list-row-title {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+  }
+  .list-row-main > div {
+    min-width: 0;
+  }
+  .list-row-main > div:last-child {
+    flex: 1 1 auto;
   }
   /* 右侧操作区占满整行并允许换行；
      注：flex-shrink 在纵向堆叠下作用于纵轴，此处无需覆盖，保持工具类的 flex-shrink-0 即可 */
