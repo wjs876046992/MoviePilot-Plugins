@@ -3697,6 +3697,10 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 # 这一类缺陷，见 _webhook_stat_now 的同一处理）。
                 # 源端游标扫描（主入库通道）的可见状态
                 "source_scan_enabled": self._source_scan_enabled,
+                # 总开关与 Webhook 入库闸门：看板据此决定 Webhook 异常提示是否展示
+                # （关闭 webhook 时不该弹路由/被拒告警）。getattr 兜底 __new__ 实例。
+                "enabled": bool(getattr(self, "_enabled", False)),
+                "listen_transfer": bool(getattr(self, "_listen_transfer", True)),
                 "source_scan_cron": self._source_scan_cron,
                 "source_cursor": dict(self._source_cursor),
                 "source_scan_last": self._source_scan_last,

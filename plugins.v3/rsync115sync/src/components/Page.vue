@@ -267,6 +267,9 @@
             <div v-if="statusData.cd2_last_error" class="mt-1 text-caption text-warning">
               上次查询失败（已按原判据处理）：{{ statusData.cd2_last_error }}
             </div>
+            <div v-if="Number(statusData.cd2_backoff_remaining) > 0" class="mt-1 text-caption text-warning">
+              查询退避中：约 {{ Math.ceil(Number(statusData.cd2_backoff_remaining) / 60) }} 分钟后重试。
+            </div>
           </div>
           <!-- 未启用时的建议：只在确实有文件在观察或失败时才提 —— 没有可被误伤的
                对象时，劝用户去开一个开关只会变成噪音。
@@ -355,7 +358,7 @@
                 <v-icon start size="16">mdi-refresh</v-icon>
                 定向重试失败文件
               </v-btn>
-              <v-btn color="info" variant="tonal" size="small" radius-sm @click="scanBackfill" :loading="backfillScanning" :disabled="statusData.is_running">
+              <v-btn color="info" variant="tonal" size="small" radius-sm @click="scanBackfill" :loading="backfillScanning" :disabled="statusData.is_running || backfillScanning">
                 <v-icon start size="16">mdi-database-arrow-up-outline</v-icon>
                 补传存量媒体
                 <v-tooltip activator="parent" location="top">
@@ -1414,6 +1417,8 @@ const statusData = ref({
   source_cursor: {},
   source_scan_last: 0,
   source_scan_enabled: true,
+  enabled: false,
+  listen_transfer: true,
   source_scan_cron: '*/30 * * * *',
   // 观察条目的计时基准（`/items` 的 clock 字段）分两种：补生成移回观察期的条目
   // 用的是「请求时刻 + strm_regrace_hours」，不是宽限期配置值。
@@ -1425,6 +1430,7 @@ const statusData = ref({
   cd2_query_enabled: false,
   cd2_token_set: false,
   cd2_last_error: '',
+  cd2_backoff_remaining: 0,
   // 助手就绪状态（含不可用原因）。哪些文件已请求过补生成，由 `/items` 的
   // suspect 条目（gen_requested）携带，不再单独下发一份映射。
   strm_gen_dir_limit: 20,
@@ -1454,7 +1460,37 @@ const webhookVisible = computed(() =>
   // `claimed` 必须一并作为显示条件：只用 received 的话，**认领失败**的用户
   // 恰恰看不到这块面板 —— 而认领失败正是最需要看这块面板的情况。
   || (Number(webhookStat.value.claimed) || 0) > 0
+  // 被拒 / 未识别 / 路由失败即使计数为 0 或其它计数为 0 也要能看到
+  || (Number(webhookStat.value.rejected) || 0) > 0
+  || (Number(webhookStat.value.unrecognized) || 0) > 0
+  || webhookStat.value.route_failed === true
 )
+
+// Webhook 活跃异常：仅在总开关与 Webhook 入库闸门都开启时提示，避免关了还告警
+const webhookIssueActive = computed(() => {
+  const st = statusData.value
+  if (st.enabled === false || st.listen_transfer === false) return false
+  return (Number(webhookStat.value.rejected) || 0) > 0
+    || (Number(webhookStat.value.unrecognized) || 0) > 0
+    || webhookStat.value.route_failed === true
+})
+
+// CD2 队列核对相关的可见告警（U7 的异常汇总区渲染它）
+const cd2WarningItems = computed(() => {
+  const st = statusData.value
+  if (!st.cd2_query_enabled) return []
+  const out = []
+  if (!st.cd2_token_set) {
+    out.push('CD2 队列核对已开启，但尚未填写 API Token，实际未生效。')
+  }
+  if (st.cd2_last_error) {
+    out.push(`CD2 队列查询失败（已按原判据处理）：${st.cd2_last_error}`)
+  }
+  if (Number(st.cd2_backoff_remaining) > 0) {
+    out.push(`CD2 队列查询退避中，约 ${Math.ceil(Number(st.cd2_backoff_remaining) / 60)} 分钟后重试。`)
+  }
+  return out
+})
 
 // 后端真实分页：每页固定 30 条，按标签/列表独立请求 LIMIT/OFFSET。
 const PAGE_SIZE = 30
@@ -1844,11 +1880,14 @@ async function syncSingle(key) {
 
 // 补传存量媒体：先本地扫描预览规模，用户确认后再启动
 async function scanBackfill() {
-  if (statusData.value.is_running) return
+  if (statusData.value.is_running) {
+    actionMsg.value = '当前正在同步中，请稍后再试补传扫描'
+    return
+  }
   backfillScanning.value = true
   actionMsg.value = '正在扫描本地存量媒体（不访问 115）...'
   try {
-    const res = await props.api.get('plugin/Rsync115Sync/backfill_scan')
+    const res = await props.api.post('plugin/Rsync115Sync/backfill_scan', {})
     if (!res || !res.success) {
       actionMsg.value = res?.message || '扫描失败'
       return
