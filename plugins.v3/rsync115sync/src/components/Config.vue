@@ -289,7 +289,7 @@
           <span>入库通道与调度</span>
           <v-icon size="18">{{ openGroups.ingest ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.ingest" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.ingest" class="settings-group-card settings-group-card--ingest radius-lg overflow-hidden mb-4">
           <div class="setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b">
             <div>
               <div class="font-weight-bold text-body-2">源端扫描入库（主通道）</div>
@@ -348,7 +348,7 @@
           <span>限流与风控</span>
           <v-icon size="18">{{ openGroups.rate ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.rate" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.rate" class="settings-group-card settings-group-card--rate radius-lg overflow-hidden mb-4">
           <div class="row-pad-x pt-3">
             <CollapsibleNote title="为什么需要限流？" class="mb-2">
               115 网盘按单位时间内的上传文件个数判断异常流量，小文件短时间集中上传容易触发风控。超出配额部分不会丢弃，下一个窗口自动继续。
@@ -400,7 +400,7 @@
           <span>失败重试与超时</span>
           <v-icon size="18">{{ openGroups.retry ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.retry" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.retry" class="settings-group-card settings-group-card--retry radius-lg overflow-hidden mb-4">
           <div class="setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b">
             <div>
               <div class="font-weight-bold text-body-2">上传失败自动重试</div>
@@ -436,7 +436,7 @@
           <span>文件过滤与排除</span>
           <v-icon size="18">{{ openGroups.filter ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.filter" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.filter" class="settings-group-card settings-group-card--filter radius-lg overflow-hidden mb-4">
           <v-row density="compact" class="pa-3">
             <v-col cols="12">
               <div class="stacked-label text-caption text-medium-emphasis">同步的扩展名（逗号分隔，未开启「同步所有文件类型」时生效）</div>
@@ -454,7 +454,7 @@
           <span>strm 交叉验证与催办</span>
           <v-icon size="18">{{ openGroups.strm ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.strm" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.strm" class="settings-group-card settings-group-card--strm radius-lg overflow-hidden mb-4">
           <div class="row-pad-x pt-3">
             <CollapsibleNote title="strm 交叉验证的原理与处理顺序" class="mb-3">
               同步成功后文件进入观察期，到期仍未生成对应 .strm 即标记为「疑似上传异常」（纯本地检查，零 115 API）。
@@ -561,7 +561,7 @@
           <span>刮削伴生文件复制</span>
           <v-icon size="18">{{ openGroups.sidecar ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </div>
-        <div v-show="openGroups.sidecar" class="settings-group-card radius-lg overflow-hidden mb-4">
+        <div v-show="openGroups.sidecar" class="settings-group-card settings-group-card--sidecar radius-lg overflow-hidden mb-4">
           <v-row density="compact" class="pa-3">
             <v-col cols="12">
               <div class="stacked-label text-caption text-medium-emphasis">刮削文件扩展名（逗号分隔，对所有开启「复制刮削伴生文件到 strm 目录」的映射全局生效）</div>
@@ -638,6 +638,7 @@
 
 <script setup>
 import CollapsibleNote from './CollapsibleNote.vue'
+import { overallChipColor, overallChipLabel, formatCheckedTime } from '../healthDisplay.js'
 import { ref, computed, nextTick, onMounted } from 'vue'
 
 const props = defineProps({
@@ -790,25 +791,6 @@ function healthLevelTextClass(level) {
   return { ok: 'text-success', notice: 'text-warning', severe: 'text-error', unverified: 'text-info' }[level] || ''
 }
 
-function overallChipColor(overall) {
-  return { ok: 'success', notice: 'warning', severe: 'error', unverified: 'info' }[overall] || 'default'
-}
-
-function overallChipLabel(overall, counts) {
-  const c = counts || {}
-  if (overall === 'ok') return '环境正常，参数合理'
-  if (overall === 'severe') return `发现 ${c.severe || 0} 项严重问题`
-  if (overall === 'unverified') return `部分项目未核实（${c.unverified || 0} 项）`
-  return `可正常使用，有 ${c.notice || 0} 项建议优化`
-}
-
-function formatCheckedTime(ts) {
-  const d = new Date(Number(ts) * 1000)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
-
 function toggleFixSelection(id, checked) {
   const next = new Set(selectedFixIds.value)
   if (checked) next.add(id)
@@ -882,10 +864,19 @@ function focusConfigTarget(it) {
     const pair = config.value.sync_pairs[idx]
     activePairIndex.value = idx
     if (pair.__uid) pairExpanded.value[pair.__uid] = true
-    _scrollTargetIntoView(`.pair-card .pair-more-settings input, .pair-card input`)
+    // 只在当前激活的映射卡片（v-window-item 里其余隐藏）内查找，避免滚到隐藏卡片
+    _scrollTargetIntoView(
+      `.v-window-item .pair-card .pair-more-settings input, .v-window-item .pair-card input`
+    )
     return
   }
-  _scrollTargetIntoView('.config-body .settings-group-card input')
+  // 分组内容卡带自己的修饰类（settings-group-card--<group>），
+  // 直接定位到被打开的那一组，而不是整页第一张 settings-group-card
+  const groupKey = it.group || ''
+  const groupSelector = groupKey
+    ? `.settings-group-card--${groupKey} input`
+    : '.config-body .settings-group-card input'
+  _scrollTargetIntoView(groupSelector)
 }
 
 function returnToPreflightTarget(it) {
@@ -908,6 +899,8 @@ function onPreflightDialogChange(open) {
 }
 
 async function _persistSavedHealthSummary() {
+  // 保存成功后刷新自检摘要：与后端单飞锁互斥，避免与手动自检并发时互相覆盖
+  healthLoading.value = true
   try {
     const res = await props.api.post('plugin/Rsync115Sync/health_check', {
       config: _payloadForBackend(),
@@ -919,10 +912,12 @@ async function _persistSavedHealthSummary() {
     }
   } catch (_e) {
     // 保存已成功，仅刷新自检摘要失败不影响结果
+  } finally {
+    healthLoading.value = false
   }
 }
 
-async function _commitSave(payload, noteSuffix = '') {
+async function _commitSave(payload, noteSuffix = '', savedSummary = null) {
   saving.value = true
   error.value = null
   successMessage.value = null
@@ -933,7 +928,13 @@ async function _commitSave(payload, noteSuffix = '') {
       config.value.cd2_api_token = ''
       preflightDialog.value = false
       await loadConfig()
-      await _persistSavedHealthSummary()
+      // 预检已跑过同一份快照且无严重项时直接复用其摘要，避免重复探测
+      if (savedSummary) {
+        healthSummary.value = savedSummary.summary || null
+        healthItems.value = Array.isArray(savedSummary.items) ? savedSummary.items : []
+      } else {
+        await _persistSavedHealthSummary()
+      }
     } else {
       error.value = res?.message || '保存配置失败'
     }
@@ -948,6 +949,7 @@ async function _commitSave(payload, noteSuffix = '') {
 async function saveAnyway() {
   // 「仍然保存」提交预检开始时的快照，不应用弹窗里勾选的建议，也不重新预检
   const snapshot = preflightSnapshot.value || _payloadForBackend()
+  // 严重项路径不预检复用：仍走保存后持久化刷新摘要
   await _commitSave(snapshot, '')
 }
 
@@ -969,6 +971,7 @@ async function saveConfig() {
   successMessage.value = null
   const snapshot = _payloadForBackend()
   let preItems = []
+  let preSummary = null
   try {
     const res = await props.api.post('plugin/Rsync115Sync/health_check', {
       config: snapshot,
@@ -980,6 +983,8 @@ async function saveConfig() {
       return
     }
     preItems = Array.isArray(res.items) ? res.items : []
+    // 预检结果可复用：保存成功后不再重复探测同一份配置
+    preSummary = { summary: res.summary || null, items: preItems }
   } catch (e) {
     error.value = '健康自检暂不可用，请稍后重试（本次尚未保存）'
     preflighting.value = false
@@ -1003,7 +1008,7 @@ async function saveConfig() {
   let suffix = ''
   if (noticeCount > 0) suffix = `（另有 ${noticeCount} 项参数优化建议，可在健康自检查看）`
   else if (unverifiedCount > 0) suffix = `（有 ${unverifiedCount} 项环境检查未核实，可点立即自检查看原因）`
-  await _commitSave(snapshot, suffix)
+  await _commitSave(snapshot, suffix, preSummary)
 }
 
 // ---- 限流可读化 ----

@@ -6,7 +6,6 @@
 """
 
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
@@ -77,34 +76,6 @@ def _find(items, item_id):
         if it["id"] == item_id:
             return it
     return None
-
-
-# ---------------------------------------------------------------------------
-# 预设
-# ---------------------------------------------------------------------------
-
-
-def test_preset_of_four_combinations():
-    assert health.preset_of({"cleanup_source": False, "copy_sidecars": False}) == "keep"
-    assert health.preset_of({"cleanup_source": False, "copy_sidecars": True}) == "sidecar"
-    assert health.preset_of({"cleanup_source": True, "copy_sidecars": False}) == "staging"
-    assert health.preset_of({"cleanup_source": True, "copy_sidecars": True}) == "custom"
-
-
-def test_preset_changes_only_two_switches():
-    for key in ("keep", "sidecar", "staging"):
-        changes = health.preset_changes(key)
-        assert set(changes) == {"cleanup_source", "copy_sidecars"}
-    assert health.preset_changes("keep") == {"cleanup_source": False, "copy_sidecars": False}
-    assert health.preset_changes("sidecar") == {"cleanup_source": False, "copy_sidecars": True}
-    assert health.preset_changes("staging") == {"cleanup_source": True, "copy_sidecars": False}
-    assert health.preset_changes("custom") is None
-    assert health.preset_changes("bogus") is None
-
-
-def test_ae1_mixed_pair_is_custom():
-    pair = {"cleanup_source": True, "copy_sidecars": True}
-    assert health.preset_of(pair) == "custom"
 
 
 # ---------------------------------------------------------------------------
@@ -312,14 +283,6 @@ def test_overall_level_rules():
     assert health.overall_level({"unverified": 1}) == health.LEVEL_UNVERIFIED
     assert health.overall_level({"notice": 1, "unverified": 1}) == health.LEVEL_UNVERIFIED
     assert health.overall_level({"severe": 1, "unverified": 2}) == health.LEVEL_SEVERE
-
-
-def test_param_hints_length_and_plain_text():
-    assert health.PARAM_HINTS
-    for key, text in health.PARAM_HINTS.items():
-        compact = re.sub(r"\s+", "", text)
-        assert len(compact) <= 45, f"{key} hint too long ({len(compact)}): {text}"
-        assert "**" not in text and "`" not in text, f"{key} hint has markdown: {text}"
 
 
 def test_health_module_has_no_host_imports():

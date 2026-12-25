@@ -1,7 +1,7 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
-import { _ as _export_sfc, C as CollapsibleNote } from './CollapsibleNote-Dm7CLcF_.js';
+import { _ as _export_sfc, o as overallChipColor, a as overallChipLabel, f as formatCheckedTime, C as CollapsibleNote } from './healthDisplay-DNoAUmjx.js';
 
-const {createTextVNode:_createTextVNode,resolveComponent:_resolveComponent,withCtx:_withCtx,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,createElementBlock:_createElementBlock,Teleport:_Teleport,renderList:_renderList,Fragment:_Fragment,vShow:_vShow,withDirectives:_withDirectives,normalizeClass:_normalizeClass} = await importShared('vue');
+const {createTextVNode:_createTextVNode,resolveComponent:_resolveComponent,withCtx:_withCtx,createVNode:_createVNode,createElementVNode:_createElementVNode,toDisplayString:_toDisplayString,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,createElementBlock:_createElementBlock,Teleport:_Teleport,renderList:_renderList,Fragment:_Fragment,vShow:_vShow,withDirectives:_withDirectives,unref:_unref,normalizeClass:_normalizeClass} = await importShared('vue');
 
 
 const _hoisted_1 = { class: "plugin-config h-100" };
@@ -113,7 +113,7 @@ const _hoisted_43 = {
   class: "d-flex align-center justify-space-between flex-wrap ga-2 mt-1"
 };
 const _hoisted_44 = { class: "font-weight-bold text-subtitle-2 d-flex align-center mb-2 mt-4" };
-const _hoisted_45 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
+const _hoisted_45 = { class: "settings-group-card settings-group-card--ingest radius-lg overflow-hidden mb-4" };
 const _hoisted_46 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
 const _hoisted_47 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
 const _hoisted_48 = { class: "row-pad-x pb-3" };
@@ -121,7 +121,7 @@ const _hoisted_49 = { class: "setting-row setting-row-stacked row-pad-x py-3 bor
 const _hoisted_50 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
 const _hoisted_51 = { class: "setting-row setting-row-stacked row-pad-x py-3 border-b" };
 const _hoisted_52 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3" };
-const _hoisted_53 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
+const _hoisted_53 = { class: "settings-group-card settings-group-card--rate radius-lg overflow-hidden mb-4" };
 const _hoisted_54 = { class: "row-pad-x pt-3" };
 const _hoisted_55 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
 const _hoisted_56 = {
@@ -132,7 +132,7 @@ const _hoisted_57 = {
   key: 0,
   class: "text-caption text-warning font-weight-medium mt-1"
 };
-const _hoisted_58 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
+const _hoisted_58 = { class: "settings-group-card settings-group-card--retry radius-lg overflow-hidden mb-4" };
 const _hoisted_59 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
 const _hoisted_60 = {
   key: 0,
@@ -142,8 +142,8 @@ const _hoisted_61 = {
   key: 1,
   class: "text-caption text-medium-emphasis row-pad-x pb-2"
 };
-const _hoisted_62 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
-const _hoisted_63 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
+const _hoisted_62 = { class: "settings-group-card settings-group-card--filter radius-lg overflow-hidden mb-4" };
+const _hoisted_63 = { class: "settings-group-card settings-group-card--strm radius-lg overflow-hidden mb-4" };
 const _hoisted_64 = { class: "row-pad-x pt-3" };
 const _hoisted_65 = {
   key: 0,
@@ -161,7 +161,7 @@ const _hoisted_72 = {
 };
 const _hoisted_73 = { class: "setting-row setting-row-inline d-flex align-center justify-space-between row-pad-x py-3 border-b" };
 const _hoisted_74 = { class: "setting-row setting-row-stacked row-pad-x py-3" };
-const _hoisted_75 = { class: "settings-group-card radius-lg overflow-hidden mb-4" };
+const _hoisted_75 = { class: "settings-group-card settings-group-card--sidecar radius-lg overflow-hidden mb-4" };
 const _hoisted_76 = { class: "row-pad-x pb-3" };
 const _hoisted_77 = { class: "d-flex flex-column ga-2" };
 const _hoisted_78 = { class: "d-flex align-start justify-space-between ga-2" };
@@ -340,25 +340,6 @@ function healthLevelTextClass(level) {
   return { ok: 'text-success', notice: 'text-warning', severe: 'text-error', unverified: 'text-info' }[level] || ''
 }
 
-function overallChipColor(overall) {
-  return { ok: 'success', notice: 'warning', severe: 'error', unverified: 'info' }[overall] || 'default'
-}
-
-function overallChipLabel(overall, counts) {
-  const c = counts || {};
-  if (overall === 'ok') return '环境正常，参数合理'
-  if (overall === 'severe') return `发现 ${c.severe || 0} 项严重问题`
-  if (overall === 'unverified') return `部分项目未核实（${c.unverified || 0} 项）`
-  return `可正常使用，有 ${c.notice || 0} 项建议优化`
-}
-
-function formatCheckedTime(ts) {
-  const d = new Date(Number(ts) * 1000);
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
-
 function toggleFixSelection(id, checked) {
   const next = new Set(selectedFixIds.value);
   if (checked) next.add(id);
@@ -432,10 +413,19 @@ function focusConfigTarget(it) {
     const pair = config.value.sync_pairs[idx];
     activePairIndex.value = idx;
     if (pair.__uid) pairExpanded.value[pair.__uid] = true;
-    _scrollTargetIntoView(`.pair-card .pair-more-settings input, .pair-card input`);
+    // 只在当前激活的映射卡片（v-window-item 里其余隐藏）内查找，避免滚到隐藏卡片
+    _scrollTargetIntoView(
+      `.v-window-item .pair-card .pair-more-settings input, .v-window-item .pair-card input`
+    );
     return
   }
-  _scrollTargetIntoView('.config-body .settings-group-card input');
+  // 分组内容卡带自己的修饰类（settings-group-card--<group>），
+  // 直接定位到被打开的那一组，而不是整页第一张 settings-group-card
+  const groupKey = it.group || '';
+  const groupSelector = groupKey
+    ? `.settings-group-card--${groupKey} input`
+    : '.config-body .settings-group-card input';
+  _scrollTargetIntoView(groupSelector);
 }
 
 function returnToPreflightTarget(it) {
@@ -458,6 +448,8 @@ function onPreflightDialogChange(open) {
 }
 
 async function _persistSavedHealthSummary() {
+  // 保存成功后刷新自检摘要：与后端单飞锁互斥，避免与手动自检并发时互相覆盖
+  healthLoading.value = true;
   try {
     const res = await props.api.post('plugin/Rsync115Sync/health_check', {
       config: _payloadForBackend(),
@@ -469,10 +461,12 @@ async function _persistSavedHealthSummary() {
     }
   } catch (_e) {
     // 保存已成功，仅刷新自检摘要失败不影响结果
+  } finally {
+    healthLoading.value = false;
   }
 }
 
-async function _commitSave(payload, noteSuffix = '') {
+async function _commitSave(payload, noteSuffix = '', savedSummary = null) {
   saving.value = true;
   error.value = null;
   successMessage.value = null;
@@ -483,7 +477,13 @@ async function _commitSave(payload, noteSuffix = '') {
       config.value.cd2_api_token = '';
       preflightDialog.value = false;
       await loadConfig();
-      await _persistSavedHealthSummary();
+      // 预检已跑过同一份快照且无严重项时直接复用其摘要，避免重复探测
+      if (savedSummary) {
+        healthSummary.value = savedSummary.summary || null;
+        healthItems.value = Array.isArray(savedSummary.items) ? savedSummary.items : [];
+      } else {
+        await _persistSavedHealthSummary();
+      }
     } else {
       error.value = res?.message || '保存配置失败';
     }
@@ -498,6 +498,7 @@ async function _commitSave(payload, noteSuffix = '') {
 async function saveAnyway() {
   // 「仍然保存」提交预检开始时的快照，不应用弹窗里勾选的建议，也不重新预检
   const snapshot = preflightSnapshot.value || _payloadForBackend();
+  // 严重项路径不预检复用：仍走保存后持久化刷新摘要
   await _commitSave(snapshot, '');
 }
 
@@ -519,6 +520,7 @@ async function saveConfig() {
   successMessage.value = null;
   const snapshot = _payloadForBackend();
   let preItems = [];
+  let preSummary = null;
   try {
     const res = await props.api.post('plugin/Rsync115Sync/health_check', {
       config: snapshot,
@@ -530,6 +532,8 @@ async function saveConfig() {
       return
     }
     preItems = Array.isArray(res.items) ? res.items : [];
+    // 预检结果可复用：保存成功后不再重复探测同一份配置
+    preSummary = { summary: res.summary || null, items: preItems };
   } catch (e) {
     error.value = '健康自检暂不可用，请稍后重试（本次尚未保存）';
     preflighting.value = false;
@@ -553,7 +557,7 @@ async function saveConfig() {
   let suffix = '';
   if (noticeCount > 0) suffix = `（另有 ${noticeCount} 项参数优化建议，可在健康自检查看）`;
   else if (unverifiedCount > 0) suffix = `（有 ${unverifiedCount} 项环境检查未核实，可点立即自检查看原因）`;
-  await _commitSave(snapshot, suffix);
+  await _commitSave(snapshot, suffix, preSummary);
 }
 
 // ---- 限流可读化 ----
@@ -1346,16 +1350,16 @@ return (_ctx, _cache) => {
                     : (_openBlock(), _createBlock(_component_v_chip, {
                         key: 1,
                         size: "small",
-                        color: overallChipColor(healthSummary.value.overall),
+                        color: _unref(overallChipColor)(healthSummary.value.overall),
                         variant: "tonal"
                       }, {
                         default: _withCtx(() => [
-                          _createTextVNode(_toDisplayString(overallChipLabel(healthSummary.value.overall, healthSummary.value.counts)), 1)
+                          _createTextVNode(_toDisplayString(_unref(overallChipLabel)(healthSummary.value.overall, healthSummary.value.counts)), 1)
                         ]),
                         _: 1
                       }, 8, ["color"])),
                   (healthSummary.value && healthSummary.value.checked_at)
-                    ? (_openBlock(), _createElementBlock("span", _hoisted_36, " 检查于 " + _toDisplayString(formatCheckedTime(healthSummary.value.checked_at)), 1))
+                    ? (_openBlock(), _createElementBlock("span", _hoisted_36, " 检查于 " + _toDisplayString(_unref(formatCheckedTime)(healthSummary.value.checked_at)), 1))
                     : _createCommentVNode("", true)
                 ]),
                 (healthItems.value.length)
@@ -2382,6 +2386,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-e86da05c"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-7e674a29"]]);
 
 export { Config as default };

@@ -202,7 +202,7 @@ def test_broken_store_degrades_without_raising(tmp_path):
     assert s.set_meta("x", "1") is False, "不可用时写入应返回 False 而非抛异常"
 
 
-def test_trim_events_keeps_newest_per_key(tmp_path):
+def test_prune_keeps_newest_per_key(tmp_path):
     """
     事件流水按 **key** 裁剪到最近 N 条，而不是按总行数。
 
@@ -213,20 +213,20 @@ def test_trim_events_keeps_newest_per_key(tmp_path):
 
     s = _store(tmp_path)
     # 建台账行便于与真实数据形态一致（保留策略已改为按时间窗口 + 每 key 上限，
-    # 不再按「台账行不存在」立即删除；见 test_trim_events_drops_events_of_departed_files）。
+    # 不再按「台账行不存在」立即删除；见 test_prune_keeps_recent_departed_events_and_prunes_old）。
     for key in ("剧:a.mkv", "剧:b.mkv"):
         s.upsert(key, STATUS_CANDIDATE, enqueued_at=1.0)
     for i in range(30):
         s.log_event("剧:a.mkv", "enqueue", str(i))
     s.log_event("剧:b.mkv", "enqueue")
 
-    s.trim_events(keep_per_key=20)
+    s.prune_events(keep_per_key=20)
 
     assert len(s.events_of("剧:a.mkv", 999)) == 20
     assert len(s.events_of("剧:b.mkv", 999)) == 1, "冷门文件不得被热门文件的量挤掉"
 
 
-def test_trim_events_keeps_the_newest_not_the_oldest(tmp_path):
+def test_prune_keeps_the_newest_not_the_oldest(tmp_path):
     """裁掉的是**最旧**的：留下陈旧记录、丢掉刚发生的事会让流水彻底没用。"""
 
     s = _store(tmp_path)
@@ -234,22 +234,22 @@ def test_trim_events_keeps_the_newest_not_the_oldest(tmp_path):
     for i in range(5):
         s.log_event("剧:a.mkv", "step", str(i))
 
-    s.trim_events(keep_per_key=2)
+    s.prune_events(keep_per_key=2)
 
     kept = [e["detail"] for e in s.events_of("剧:a.mkv", 999)]   # 新的在前
     assert kept == ["4", "3"]
 
 
-def test_trim_events_on_empty_table_is_a_noop(tmp_path):
+def test_prune_on_empty_table_is_a_noop(tmp_path):
     """空表上裁剪不得报错、也不得返回非零（它每次插件加载都会跑一遍）。"""
     s = _store(tmp_path)
-    assert s.trim_events() == 0
+    assert s.prune_events() == 0
     assert s.events_of("任何", 999) == []
 
 
-def test_trim_events_returns_a_row_count_not_a_bool(tmp_path):
+def test_prune_returns_a_row_count_not_a_bool(tmp_path):
     """
-    ⚠️ `trim_events` 必须返回**删掉的行数**，不是"成没成"。
+    ⚠️ `prune_events` 必须返回**删掉的行数**，不是"成没成"。
 
     这条锁的是一个真出过的 bug：它最初只是转发 `_write` 的返回值（布尔），
     而调用方把那个值直接写进了日志 —— 实机日志打出的是
@@ -266,16 +266,16 @@ def test_trim_events_returns_a_row_count_not_a_bool(tmp_path):
     for i in range(30):
         s.log_event("剧:a.mkv", "enqueue", str(i))
 
-    trimmed = s.trim_events(keep_per_key=20)
+    trimmed = s.prune_events(keep_per_key=20)
 
     assert not isinstance(trimmed, bool), "返回的是布尔 —— 日志会打出「裁剪 True 条」"
     assert trimmed == 10
 
     # 幂等：再裁一次没有东西可删，必须返回 0
-    assert s.trim_events(keep_per_key=20) == 0
+    assert s.prune_events(keep_per_key=20) == 0
 
 
-def test_trim_events_keeps_recent_departed_events_and_prunes_old(tmp_path):
+def test_prune_keeps_recent_departed_events_and_prunes_old(tmp_path):
     """
     保留策略改为「每 key 最近 20 条 + 最长 30 天」：离场文件（台账行已删）的
     事件在 30 天窗口内**仍然保留**，供看板「最近动态」回答「它怎么不见了」；
@@ -297,14 +297,14 @@ def test_trim_events_keeps_recent_departed_events_and_prunes_old(tmp_path):
     s.log_event("剧:alive.mkv", "enqueue")
 
     # 窗口内：离场事件不被清掉
-    assert s.trim_events() == 0
+    assert s.prune_events() == 0
     assert [e["action"] for e in s.events_of("剧:gone0.mkv")] == ["dequeue", "enqueue"]
     assert [e["action"] for e in s.events_of("剧:alive.mkv")] == ["enqueue"]
 
     # 把一条旧事件改成 31 天前 → 超过窗口后被清掉
     s._write("UPDATE events SET at = ? WHERE key = ? AND action = ?",
              (time.time() - 31 * 86400, "剧:gone0.mkv", "enqueue"))
-    removed = s.trim_events()
+    removed = s.prune_events()
     assert removed == 1, "超过 30 天窗口的旧事件应被清掉"
     assert [e["action"] for e in s.events_of("剧:gone0.mkv")] == ["dequeue"]
     assert s.events_of("剧:gone1.mkv"), "其它离场文件窗口内事件仍应保留"
@@ -350,3 +350,37 @@ def test_fail_event_carries_reason_detail(tmp_path):
     events = s.events_of("剧:a.mkv")
     assert [e["action"] for e in events] == ["fail"]
     assert events[0]["detail"] == "corrupt"
+
+
+def test_log_events_writes_all_rows_in_one_connection(tmp_path):
+    """批量写事件流水：一次 `log_events` 调用必须落全部行（清理回路按 pair
+    攒够后一次性 flush，而不是每删一个文件开一次 SQLite 连接）。"""
+    s = _store(tmp_path)
+    connections = []
+
+    real_connect = s._connect
+
+    def _spy_connect():
+        connections.append(real_connect())
+        return connections[-1]
+
+    s._connect = _spy_connect
+
+    assert s.log_events([
+        ("剧:a.mkv", "cleaned", "电视剧"),
+        ("剧:b.mkv", "cleaned", "电视剧"),
+        ("剧:c.mkv", "done", ""),
+    ]) is True
+    assert len(connections) == 1, f"批量写应只开一次连接，实际 {len(connections)} 次"
+    rows = s.events_of("剧:a.mkv", 999) + s.events_of("剧:b.mkv", 999) \
+        + s.events_of("剧:c.mkv", 999)
+    assert [(r["key"], r["action"], r["detail"]) for r in rows] == [
+        ("剧:a.mkv", "cleaned", "电视剧"),
+        ("剧:b.mkv", "cleaned", "电视剧"),
+        ("剧:c.mkv", "done", ""),
+    ]
+
+    # 空批次不开连接（清理回路里 pair 没删任何文件时不留空事务）
+    before = len(connections)
+    assert s.log_events([]) is True
+    assert len(connections) == before

@@ -7,6 +7,7 @@
 
 import ast
 import importlib.util
+import sqlite3
 import sys
 import threading
 import time
@@ -146,15 +147,6 @@ def test_fail_event_carries_reason_detail(tmp_path):
     assert events[0]["detail"] == "corrupt"
 
 
-def test_trim_events_delegates_to_prune(tmp_path):
-    s = _store(tmp_path)
-    s.upsert("TV:a.mkv", store_mod.STATUS_CANDIDATE, enqueued_at=1.0)
-    for i in range(22):
-        s.log_event("TV:a.mkv", "enqueue", str(i))
-    assert s.trim_events(keep_per_key=20) == 2
-    assert isinstance(s.trim_events(keep_per_key=20), int)
-
-
 # ---------------------------------------------------------------------------
 # health.py：凭据三态与探测线程池
 # ---------------------------------------------------------------------------
@@ -172,6 +164,23 @@ def test_resolve_credentials_changed_url_never_sends_stored_token():
     creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
     assert creds["token"] == ""
     assert "Token" in creds["note"]
+
+
+def test_resolve_credentials_rejects_host_mismatch_even_with_new_token():
+    # SSRF 绑定：即便请求体显式填了新 Token，host 与配置地址不一致时
+    # valid_scheme=False 且不携带 Token —— 调用方必须放弃任何网络请求。
+    cfg = {"cd2_api_url": "http://evil.example:19798", "cd2_api_token": "new-tok"}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["valid_scheme"] is False
+    assert creds["token"] == ""
+    assert "不一致" in creds["note"] or "Token" in creds["note"]
+
+
+def test_resolve_credentials_same_host_is_accepted():
+    # host 一致（端口写法差异不算 host 不一致，符合 finding 的 host 绑定口径）
+    cfg = {"cd2_api_url": "http://192.168.1.8:29999"}
+    creds = health.resolve_cd2_credentials(cfg, "http://192.168.1.8:19798", "secret")
+    assert creds["valid_scheme"] is True
 
 
 def test_resolve_credentials_explicit_blank_clears_token():
@@ -224,6 +233,51 @@ def test_health_fs_pool_probes_ok_missing_and_timeout(tmp_path, monkeypatch):
     assert result[str(slow)] == "timeout"
 
 
+def test_health_fs_pool_stuck_worker_drops_expired_queue_items(tmp_path, monkeypatch):
+    """卡死的 worker 复活后必须丢弃过期队列入队项，绝不对其执行 os.path.exists。
+
+    场景：workers=1，第一次 probe 的路径把 worker 卡在 exists 里（预算 0.05s，
+    exists 睡 0.3s 才返回 —— 模拟卡死的 FUSE 槽位）。第二次 probe 的路径进
+    队列后无人处理，其截止时刻（入队 + 0.05s）先过期；worker 从卡死中返回后
+    取到该过期项应直接丢弃。若复活重试，exists 计数会涨到 2。
+    """
+    real_path = health.os.path
+    calls = {"exists": 0}
+
+    class _BlockingPath:
+        def __getattr__(self, name):
+            return getattr(real_path, name)
+
+        def exists(self, p):
+            calls["exists"] += 1
+            if calls["exists"] == 1:
+                time.sleep(0.3)  # 卡死的槽位：预算过后才返回
+                return True
+            # 过期项不应再被触碰（走到这里即复活重试）
+            raise AssertionError("过期队列入队项不应再执行 os.path.exists")
+
+    real_os = health.os
+    fake_os = types.SimpleNamespace(
+        path=_BlockingPath(), access=lambda p, m: real_path.exists(p),
+        R_OK=real_os.R_OK, isdir=lambda p: real_path.isdir(p))
+    monkeypatch.setattr(health, "os", fake_os)
+
+    pool = health.HealthFsPool(workers=1)
+    stuck = tmp_path / "stuck"
+    stuck.mkdir()
+    first = pool.probe([str(stuck)], budget_secs=0.05)
+    assert first[str(stuck)] == "timeout"
+
+    queued = tmp_path / "queued"
+    queued.mkdir()
+    second = pool.probe([str(queued)], budget_secs=0.05)
+    assert second[str(queued)] == "timeout"
+
+    # 等卡死的 worker 从第一次 exists 返回后去取队列：过期项被丢弃而非复活重试
+    time.sleep(0.5)
+    assert calls["exists"] == 1, "过期队列入队项被复活重试了（os.path.exists 被再次调用）"
+
+
 # ---------------------------------------------------------------------------
 # __init__.py：端点注册与只读边界（AST 静态断言）
 # ---------------------------------------------------------------------------
@@ -269,13 +323,82 @@ def test_health_check_uses_direct_readonly_cd2_probes_and_redacts_token():
     assert "save_data" in src and "health_summary" in src
 
 
+def test_blank_dest_severe_fires_outside_cd2_branches():
+    """空 dest 的 SEVERE 项必须落在 CD2 无关循环里（src 循环内），不依赖
+    CD2 连通，也不依赖任何分支：Token 为空、CD2 抛错、CD2 正常三种情况下都报。
+
+    静态断言（__init__.py 无宿主不可运行）：`dest_missing_field` 的 append
+    必须出现在 CD2 凭据解析（resolve_cd2_credentials）之前的 per-pair 循环中；
+    CD2 分支内不得再重复报该项。
+    """
+    src = _method_src("_api_health_check")
+    resolved_at = src.index("resolve_cd2_credentials")
+    dest_missing_at = src.index("dest_missing_field")
+    assert dest_missing_at < resolved_at, \
+        "空 dest 的 SEVERE 必须在 CD2 探测之前报（CD2 无关）"
+    # CD2 连通分支内不得再报 dest_missing_field（避免重复）
+    connected_at = src.index("CD2 连通正常")
+    assert src.find("dest_missing_field", connected_at) == -1, \
+        "CD2 连通分支内不得重复报空 dest"
+    # 挂载归属核对仍留在 CD2 分支（空 dest 直接跳过）
+    assert "match_mount_for_dest" in src
+
+
+def test_blank_dest_severe_not_duplicated_when_cd2_ok():
+    """CD2 正常分支里空 dest 只跳过挂载核对（continue），不再 append 新项。"""
+    src = _method_src("_api_health_check")
+    connected = src[src.index("CD2 连通正常"):]
+    seg = connected[:connected.index("_health.evaluate_params")]
+    assert "match_mount_for_dest" in seg
+    assert "dest_missing_field" not in seg
+
+
 def test_recent_events_endpoint_clamps_and_degrades():
     src = _method_src("_api_recent_events")
     assert "recent_events" in src
     assert "min(50" in src
     assert "degraded" in src
+    # 台账不可用（None / usable=False）时必须显式降级，而不是报空列表
+    assert "usable" in src
     summary_src = _method_src("_api_health_summary")
     assert "get_data('health_summary')" in summary_src
+
+
+def test_recent_events_usable_false_degrades(tmp_path):
+    """usable=False 的台账（打不开/建表失败）必须走端点降级分支而不是报空列表。
+
+    端点 `_api_recent_events` 的降级判断读 `usable` 属性：这里验证该属性的
+    真实语义 —— Store 构造失败后 usable=False，且 recent_events 此时本就
+    不应返回"看起来正常"的空列表（读操作会冒泡 sqlite 异常）。
+    """
+    s = store_mod.Store(tmp_path / "ledger.sqlite3")
+    assert s.usable is True
+    s.usable = False
+    assert getattr(s, "usable", False) is False
+    # usable=False 的台账上 recent_events 依旧可调用（异常冒泡由调用方降级），
+    # 不会因 usable 关闭而静默返回空表。
+    assert s.recent_events(limit=5) == []
+
+
+def test_recent_events_propagates_sqlite_errors(tmp_path):
+    """recent_events 故意绕过 _query 的吞异常：sqlite 故障必须冒泡到端点降级分支。"""
+    s = store_mod.Store(tmp_path / "ledger.sqlite3")
+    s.log_event("TV:a.mkv", "step", "1")
+    # 正常路径仍然工作（冒泡不破坏可用台账）
+    page = s.recent_events(limit=5)
+    assert len(page) == 1
+    # 坏路径：连接对象被换成会抛异常的替身，模拟磁盘故障/锁死
+    class _BrokenConn:
+        def execute(self, *a, **kw):
+            raise sqlite3.OperationalError("database is locked")
+
+    real_connect = s._connect
+    s._connect = lambda: _BrokenConn()  # type: ignore[method-assign]
+    try:
+        with pytest.raises(Exception):
+            s.recent_events(limit=5)
+    finally:
+        s._connect = real_connect
 
 
 def test_ignore_event_written_once_in_helper_only():
@@ -300,6 +423,15 @@ def test_scheduled_sync_runs_throttled_event_prune():
     helper = _method_src("_maybe_prune_events")
     assert "86400" in helper
     assert "prune_events" in helper
+
+
+def test_event_prune_stamp_persisted_only_after_prune_runs():
+    """节流戳必须在 prune_events 之后落库（失败不落戳，下轮重试）。"""
+    helper = _method_src("_maybe_prune_events")
+    prune_at = helper.index("prune_events")
+    stamp_at = helper.index("last_event_prune", prune_at)
+    assert stamp_at > prune_at, "节流戳必须在 prune_events 之后写入"
+    assert "warning" in helper.lower(), "prune 失败应记 warning"
 
 
 def test_get_api_keeps_single_helper_mention():

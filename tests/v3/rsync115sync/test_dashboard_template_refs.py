@@ -125,6 +125,16 @@ def _script_bindings(script: str) -> set:
     # defineProps 的字段名也属于模板可直接引用的绑定
     for block in re.findall(r"defineProps\(\{([^}]*)\}", script, re.S):
         names.update(re.findall(r"^\s*([A-Za-z_$][\w$]*)\s*:", block, re.M))
+    # `<script setup>` 的 import 绑定同样对模板可见（共享展示函数模块等）
+    for block in re.findall(
+            r"^\s*import\s+(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s+from\b",
+            script, re.M):
+        for part in block.split(","):
+            part = part.strip()
+            if part:
+                names.add(part.split(" as ")[-1].strip())
+    for m in re.findall(r"^\s*import\s+([A-Za-z_$][\w$]*)\s+from\b", script, re.M):
+        names.add(m)
     return names
 
 

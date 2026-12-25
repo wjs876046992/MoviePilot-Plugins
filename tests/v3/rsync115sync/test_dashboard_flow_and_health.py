@@ -89,6 +89,7 @@ def test_fetch_tab_items_clears_unrequested_buckets():
         assert bucket in body, f"fetchTabItems 缺少清空分桶：{bucket}"
     assert "tabStateQuery('queue'" in body
     assert "tabStateQuery('failed'" in body
+    assert "FLOW_FILTERS[filtered]?.sections" in body, "sections 门控应取 FLOW_FILTERS"
 
 
 def test_go_to_page_honors_active_filter():
@@ -99,9 +100,29 @@ def test_go_to_page_honors_active_filter():
 
 
 def test_failed_sub_blocks_gated_by_filter():
-    assert "failedStateFilter === '' || failedStateFilter === 'broken'" in TEMPLATE
-    assert "failedStateFilter === '' || failedStateFilter === 'strm'" in TEMPLATE
-    assert "failedStateFilter === '' || failedStateFilter === 'watching'" in TEMPLATE
+    # 门控从 FLOW_FILTERS.sections 取，不再在模板里各自写字符串对。
+    for gate in ("failedBrokenVisible", "failedStrmVisible", "failedWatchingVisible"):
+        assert gate in SCRIPT, f"缺少区块门控 computed：{gate}"
+        assert gate in TEMPLATE, f"模板未使用门控 computed：{gate}"
+    assert "FLOW_FILTERS[failedStateFilter.value]?.sections" in SCRIPT
+    assert "failedStateFilter === '' || failedStateFilter === 'broken'" not in TEMPLATE
+
+
+def test_flow_filters_map_is_the_single_mapping():
+    """goFlow / 取数 / 门控全部从 FLOW_FILTERS 读，映射只在一处。"""
+    assert "const FLOW_FILTERS = {" in SCRIPT
+    for key in ("cooling", "ready", "broken", "strm", "watching"):
+        assert f"{key}: {{" in SCRIPT, f"FLOW_FILTERS 缺少条目 {key}"
+    assert "cooling: { tab: 'queue', label: '冷却缓冲中', query: 'cooling'" in SCRIPT
+    assert "ready: { tab: 'queue', label: '冷却就绪待传', query: 'ready'" in SCRIPT
+    assert "broken: { tab: 'failed', label: '对账异常', query: 'broken', sections: ['broken']" in SCRIPT
+    assert "strm: { tab: 'failed', label: 'strm 疑似异常', query: 'suspect', sections: ['strm']" in SCRIPT
+    assert "watching: { tab: 'failed', label: '观察确认中', query: 'watching', sections: ['watching']" in SCRIPT
+    go_flow = _fn("goFlow")
+    assert "const spec = FLOW_FILTERS[kind]" in go_flow
+    assert "spec.tab" in go_flow and "spec.query" in go_flow
+    assert "spec.tab === 'queue' ? spec.query : ''" in go_flow
+    assert "spec.tab === 'failed' ? spec.query : ''" in go_flow
 
 
 def test_manual_tab_click_clears_filters():
@@ -112,6 +133,29 @@ def test_manual_tab_click_clears_filters():
     clear = _fn("clearFlowFilter")
     assert "queueStateFilter.value = ''" in clear and "failedStateFilter.value = ''" in clear
     assert "flowFilterLabel" in TEMPLATE
+
+
+def test_pending_cleanup_entry_clears_flow_filters():
+    """切到待清理标签前清掉流转过滤，避免过滤芯片指向一个不生效的过滤。"""
+    body = _fn("goPendingCleanup")
+    assert "queueStateFilter.value = ''" in body
+    assert "failedStateFilter.value = ''" in body
+    assert "currentTab.value = 'pending_cleanup'" in body
+    assert body.index("failedStateFilter.value = ''") < body.index("currentTab.value = 'pending_cleanup'")
+
+
+def test_health_display_helpers_imported_from_shared_module():
+    """整体色/标签/检查时间来自共享模块，Page.vue 不再保留本地副本。"""
+    assert ("import { overallChipColor, overallChipLabel, formatCheckedTime } "
+            "from '../healthDisplay.js'") in SCRIPT
+    for fn in ("overallChipColor", "overallChipLabel", "formatCheckedTime"):
+        assert f"function {fn}(" not in SCRIPT, f"Page.vue 仍保留 {fn} 的本地副本"
+        assert fn in TEMPLATE, f"模板仍应使用 {fn}"
+    shared = next((p / "plugins.v3" / "rsync115sync" / "src" / "healthDisplay.js"
+                   for p in Path(__file__).resolve().parents
+                   if (p / "plugins.v3" / "rsync115sync" / "src" / "healthDisplay.js").is_file()),
+                  None)
+    assert shared is not None, "缺少共享模块 src/healthDisplay.js"
 
 
 def test_health_summary_card_and_buttons():

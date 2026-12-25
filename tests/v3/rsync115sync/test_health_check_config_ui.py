@@ -49,7 +49,7 @@ def test_save_preflight_guard_and_snapshot():
     assert "config: snapshot" in body
     # 预检失败不保存：错误提示 + preflighting=false + return，且无 _commitSave
     assert "preflighting.value = false" in body and "return" in body
-    assert "_commitSave(snapshot, suffix)" in body
+    assert "_commitSave(snapshot, suffix" in body
 
 
 def test_save_anyway_uses_snapshot_and_apply_fixes_does_not_loop():

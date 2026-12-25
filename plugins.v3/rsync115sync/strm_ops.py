@@ -410,6 +410,7 @@ class StrmOpsMixin:
         if not getattr(self, "_strm_check_enabled", True):
             ledger = getattr(self, "_ledger", None)
             now_ts = time.time()
+            done_rows: List[Tuple[str, str, str]] = []
             for k in keys:
                 # 先写目标状态再摘源缓存（顺序与 store.move_key 一致）：
                 # 调用方 _settle_candidate_batch 已摘过缓存，这里幂等再摘一次即可；
@@ -417,12 +418,17 @@ class StrmOpsMixin:
                 if ledger is not None:
                     try:
                         ledger.upsert(k, _store_mod.STATUS_DONE, synced_at=now_ts)
-                        ledger.log_event(k, "done")
+                        done_rows.append((k, "done", ""))
                     except Exception:
                         pass
                 pending = getattr(self, "_pending_queue", None)
                 if pending is not None:
                     _store_mod.forget_key(pending, k)
+            if ledger is not None and done_rows:
+                try:
+                    ledger.log_events(done_rows)
+                except Exception:
+                    pass
             return 0
 
         armed = 0
@@ -520,6 +526,7 @@ class StrmOpsMixin:
         succeeded_keys = set(_success_keys_after_audit(
             pair_name, pair_files, m_list, c_list))
         watchable_keys: List[str] = []
+        done_rows: List[Tuple[str, str, str]] = []
         now_ts = time.time()
         for rel_p in pair_files:
             k = f"{pair_name}:{rel_p}"
@@ -544,8 +551,13 @@ class StrmOpsMixin:
                     row = ledger.get(k) if ledger is not None else None
                     if row is not None and str(row.get("status")) == _store_mod.STATUS_CANDIDATE:
                         ledger.upsert(k, _store_mod.STATUS_DONE, synced_at=now_ts)
-                        ledger.log_event(k, "done")
+                        done_rows.append((k, "done", ""))
             logger.info(f"[Rsync115Sync] [{pair_name}] 🧊 已移出冷却队列: {rel_p}")
+        if done_rows:
+            try:
+                ledger.log_events(done_rows)
+            except Exception:
+                pass
         return watchable_keys
 
     def _strm_check(self) -> Dict[str, Any]:
@@ -970,6 +982,7 @@ class StrmOpsMixin:
             deleted_here = 0
             affected_dirs: set = set()
             cleanup_ledger = getattr(self, "_ledger", None)
+            cleaned_events: List[Tuple[str, str, str]] = []
             for entry in plan["plans"]:
                 for rel in entry["files"]:
                     if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/"):
@@ -981,10 +994,7 @@ class StrmOpsMixin:
                         os.remove(full)
                         deleted_here += 1
                         if cleanup_ledger is not None:
-                            try:
-                                cleanup_ledger.log_event(f"{pair_name}:{rel}", "cleaned", pair_name)
-                            except Exception:
-                                pass
+                            cleaned_events.append((f"{pair_name}:{rel}", "cleaned", pair_name))
                         parent = os.path.dirname(rel)
                         while parent:
                             affected_dirs.add(parent)
@@ -992,6 +1002,13 @@ class StrmOpsMixin:
                     except OSError as e:
                         logger.warning(f"[Rsync115Sync] [{pair_name}] 确认后清理删除失败: "
                                        f"{rel}: {e}")
+            # 事件流水批量落库：一次连接 executemany，而不是每删一个文件开一次连接
+            # （N+1 次 SQLite connect + PRAGMA journal_mode=WAL 往返）。
+            if cleanup_ledger is not None and cleaned_events:
+                try:
+                    cleanup_ledger.log_events(cleaned_events)
+                except Exception:
+                    pass
             for rel_dir in sorted(affected_dirs, key=lambda p: p.count("/"), reverse=True):
                 full_dir = os.path.join(src_root, rel_dir)
                 try:

@@ -301,3 +301,36 @@ def test_scheduled_sync_continues_when_cleanup_raises(tmp_path):
 
     assert "cleanup" in calls
     assert "sync" in calls
+
+
+def test_cleanup_logs_cleaned_events_in_one_batch(tmp_path):
+    """清理成功后的事件流水必须**批量**落库：一次 `log_events` 调用带全部行，
+    而不是每删一个文件开一次 SQLite 连接（N+1 connect + PRAGMA WAL 往返）。"""
+    root = str(tmp_path)
+    plugin, src, _dest, strm = _plugin(root)
+    _write(src, "TV/E01.mkv")
+    _write(src, "TV/E02.mkv")
+    _strm(strm, "TV/E01.mkv")
+    _strm(strm, "TV/E02.mkv")
+
+    batches = []
+
+    class _BatchLedger:
+        usable = True
+
+        def log_events(self, rows):
+            batches.append(list(rows))
+            return True
+
+        def log_event(self, key, action, detail=""):
+            batches.append([(key, action, detail)])
+            return True
+
+    plugin._ledger = _BatchLedger()
+
+    res = plugin._cleanup_verified_sources(now_ts=time.time() + 7200)
+    assert res["deleted"] == 2
+    assert len(batches) == 1, f"应恰好一次批量写入，实际 {len(batches)} 次"
+    assert len(batches[0]) == 2
+    assert {r[0] for r in batches[0]} == {"电视剧:TV/E01.mkv", "电视剧:TV/E02.mkv"}
+    assert all(r[1] == "cleaned" and r[2] == "电视剧" for r in batches[0])

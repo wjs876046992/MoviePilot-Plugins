@@ -173,9 +173,9 @@ class Store:
         它出问题绝不能让正在进行的同步流程中断（那才是真正丢数据的事）。
 
         ⚠️ 返回值是**布尔**，不是行数 —— 绝大多数调用方（`upsert` / `delete` /
-        `set_field`）只关心"成没成"。需要行数的（如 `trim_events`）自己走
+        `set_field`）只关心"成没成"。需要行数的（如 `prune_events`）自己走
         `conn.total_changes`，见 `_write_count`。这个区别曾经害过一次：
-        `trim_events` 直接转发了本函数的返回值，于是日志打出
+        旧的事件裁剪方法直接转发了本函数的返回值，于是日志打出
         「事件流水已裁剪 **True** 条」—— 那句日志既无法读出信息，
         又掩盖了"到底裁没裁"这个唯一有用的信号。
         Boolean, not a row count: a caller that needs the count (see
@@ -514,11 +514,35 @@ class Store:
         return self._write("DELETE FROM files WHERE key = ?", (key,))
 
     # ---- 事件流水 ----------------------------------------------------
+    def log_events(self, rows: Iterable[Any]) -> bool:
+        """
+        批量写事件流水：**一次连接、一次事务**，行数不限。
+
+        Why a batch helper: the cleanup sweep used to open one connection (with a
+        per-connection `PRAGMA journal_mode=WAL` round-trip) for **every cleaned
+        file**, so deleting N files cost N SQLite connections. Collecting the
+        `(key, action, detail)` tuples and flushing once per pair keeps the event
+        rows byte-identical while collapsing the connection count to one.
+
+        ⚠️ 与 `log_event` 的失败语义一致：失败返回 False 而不抛 —— 台账是辅助
+        设施，事件写丢绝不能让正在进行的清理/同步中断。
+        """
+        pending = [(key, action, detail) for key, action, detail in rows]
+        if not pending:
+            return True
+        try:
+            with self._connect() as conn:
+                conn.executemany(
+                    "INSERT INTO events(key, at, action, detail) VALUES(?, ?, ?, ?)",
+                    [(key, time.time(), action, detail)
+                     for key, action, detail in pending],
+                )
+            return True
+        except Exception:
+            return False
+
     def log_event(self, key: str, action: str, detail: str = "") -> bool:
-        return self._write(
-            "INSERT INTO events(key, at, action, detail) VALUES(?, ?, ?, ?)",
-            (key, time.time(), action, detail),
-        )
+        return self.log_events([(key, action, detail)])
 
     def prune_events(self, max_age_secs: float = 30 * 86400,
                      keep_per_key: int = 20) -> int:
@@ -526,7 +550,7 @@ class Store:
         事件流水有界保留：删除早于 `max_age_secs` 的记录，并把每个 key 裁到
         最近 `keep_per_key` 条，返回删掉的行数（int，不是 bool）。
 
-        与旧 `trim_events` 的关键差别：**不再按「key 不在 files 表中」立即删除
+        与更早的事件裁剪实现的关键差别：**不再按「key 不在 files 表中」立即删除
         离场记录**。同步完成的文件会从活跃台账移出（或落 done 终态），它的一生
         轨迹要保留到时间窗口自然过期，才能让看板「最近动态」回答「这个文件后来
         怎么样了」。长期运行不重载的实例由周期维护点每 24 小时节流调用一次。
@@ -544,27 +568,31 @@ class Store:
         )
         return removed
 
-    def trim_events(self, keep_per_key: int = 20) -> int:
-        """兼容旧调用点：委托给 `prune_events`（30 天窗口 + 每 key 上限）。"""
-        return self.prune_events(max_age_secs=30 * 86400, keep_per_key=keep_per_key)
-
     def recent_events(self, limit: int = 20,
                       before_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """按主键倒序读取最近事件（只读，供看板「最近动态」键集分页）。
 
         `id` 是自增主键，`ORDER BY id DESC` 直接走主键倒序，不需要额外排序或
         OFFSET；`before_id` 传入当前列表最旧一条的 id 即可取下一页更早记录。
+
+        ⚠️ **故意不走 `_query`（它吞掉所有 sqlite 异常并返回空表）**：调用方
+        是「最近动态」端点，异常必须能冒泡到端点的降级分支，否则台账坏了会
+        被报成"没有事件"（degraded=False），用户看到的是一条空列表而不是
+        「数据暂不可用」。其它读方法（by_status 等）继续返回空以保护同步主流程。
+        Read-only: unlike `_query`, sqlite errors here propagate so the read-only
+        endpoint can degrade explicitly instead of reporting a silently empty feed.
         """
         n = max(1, int(limit))
-        if before_id is None:
-            rows = self._query(
-                "SELECT id, key, at, action, detail FROM events "
-                "ORDER BY id DESC LIMIT ?", (n,))
-        else:
-            rows = self._query(
-                "SELECT id, key, at, action, detail FROM events "
-                "WHERE id < ? ORDER BY id DESC LIMIT ?", (int(before_id), n))
-        return [dict(r) for r in rows]
+        with self._connect() as conn:
+            if before_id is None:
+                rows = conn.execute(
+                    "SELECT id, key, at, action, detail FROM events "
+                    "ORDER BY id DESC LIMIT ?", (n,))
+            else:
+                rows = conn.execute(
+                    "SELECT id, key, at, action, detail FROM events "
+                    "WHERE id < ? ORDER BY id DESC LIMIT ?", (int(before_id), n))
+            return [dict(r) for r in rows]
 
     def events_of(self, key: str, limit: int = 50) -> List[Dict[str, Any]]:
         rows = self._query(

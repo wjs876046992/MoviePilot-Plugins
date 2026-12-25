@@ -13,10 +13,8 @@ Pure rule engine for the plugin health check.
 - 等级常量 `LEVEL_OK / LEVEL_NOTICE / LEVEL_SEVERE / LEVEL_UNVERIFIED`
 - `overall_level(counts)`：severe > 0 → severe；unverified > 0 → unverified；
   notice > 0 → notice；否则 ok。
-- `preset_of(pair)` / `preset_changes(key)`：映射场景预设与两个开关值。
 - `evaluate_params(config, pairs, cron_factory=None)`：返回参数/映射级检查项。
 - `is_valid_cron(expr, cron_factory)`：5 段结构 + 注入解析器。
-- `PARAM_HINTS`：字段 → 一句短说明（≤45 字）。
 - 路径重叠纯字符串计算 `norm_path_segs` / `is_same_or_child` / `paths_overlap`。
 """
 
@@ -49,99 +47,6 @@ def overall_level(counts: Optional[Dict[str, int]]) -> str:
         if int(counts.get(lvl) or 0) > 0:
             return lvl
     return LEVEL_OK
-
-
-# ---------------------------------------------------------------------------
-# 映射场景预设（与前端 presetOf / applyPreset 同一规则）
-# ---------------------------------------------------------------------------
-
-PRESET_KEEP = "keep"
-PRESET_SIDECAR = "sidecar"
-PRESET_STAGING = "staging"
-PRESET_CUSTOM = "custom"
-
-PRESET_LABELS = {
-    PRESET_KEEP: "普通库（保留本地）",
-    PRESET_SIDECAR: "普通库 + 刮削同步",
-    PRESET_STAGING: "中转库（确认后清理本地）",
-    PRESET_CUSTOM: "自定义",
-}
-
-# 预设 → (cleanup_source, copy_sidecars)
-PRESET_VALUES = {
-    PRESET_KEEP: (False, False),
-    PRESET_SIDECAR: (False, True),
-    PRESET_STAGING: (True, False),
-}
-
-
-def preset_of(pair: Optional[Dict[str, Any]]) -> str:
-    """由映射的两个开关推导当前场景；`(True, True)` 不属于任何预设 → 自定义。"""
-    p = pair or {}
-    cleanup = bool(p.get("cleanup_source"))
-    sidecar = bool(p.get("copy_sidecars"))
-    if cleanup and sidecar:
-        return PRESET_CUSTOM
-    if cleanup:
-        return PRESET_STAGING
-    if sidecar:
-        return PRESET_SIDECAR
-    return PRESET_KEEP
-
-
-def preset_changes(preset_key: str) -> Optional[Dict[str, bool]]:
-    """返回某个预设要写入的两个开关；未知键（含 custom）返回 None（不改）。"""
-    vals = PRESET_VALUES.get(preset_key)
-    if vals is None:
-        return None
-    return {"cleanup_source": vals[0], "copy_sidecars": vals[1]}
-
-
-# ---------------------------------------------------------------------------
-# 字段一句话说明（≤45 字；前端/后端/测试共用同一份文案基线）
-# ---------------------------------------------------------------------------
-
-PARAM_HINTS: Dict[str, str] = {
-    "enabled": "总开关：关闭后 Webhook 入库与源端扫描都不运行",
-    "listen_transfer": "Webhook 推送入库总闸，源端扫描另有开关",
-    "source_scan_enabled": "遍历本地源目录发现新入库，不依赖外部通知",
-    "source_scan_cron": "多久扫一次源目录：建议 15~60 分钟一次",
-    "notify": "同步结果、疑似异常与催办提醒的推送总开关",
-    "delay_hours": "入库后等多久上传：建议 4~24 小时，0 表示不等待",
-    "cron": "多久巡检并上传到期文件：建议每 1~2 小时一次",
-    "media_extensions": "允许同步的扩展名白名单（逗号分隔）",
-    "exclude_patterns": "命中即跳过的排除规则（每行一条，仅源端生效）",
-    "sidecar_copy_extensions": "复制到 strm 目录的伴生文件扩展名（逗号分隔）",
-    "rsync_timeout": "rsync 无输出超时秒数：建议 600",
-    "task_timeout": "单次同步最长秒数：建议 3600",
-    "rate_limit_enabled": "按时间窗口限制上传文件数，防止 115 风控",
-    "upload_batch_size": "单批提交文件数上限：建议 50~200，超出下轮再传",
-    "upload_max_per_window": "一个窗口最多传几个文件：建议 200~500",
-    "upload_window_secs": "限流窗口秒数：建议 1800，不低于 300",
-    "backoff_secs": "命中风控后暂停秒数：建议 3600",
-    "rate_limit_keywords": "命中即暂停并退避的错误关键词（每行一条）",
-    "force_cooldown_days": "全量校验最小间隔天数：建议 7 天，勿频繁跑",
-    "auto_retry_enabled": "传不上去的文件是否自动重试",
-    "auto_retry_limit": "自动重试次数上限：建议 1~5 次，达上限即告警",
-    "strm_check_enabled": "用 .strm 指针文件作为上传成功的独立见证",
-    "strm_generator": "由谁生成 .strm：P115StrmHelper 或外部工具",
-    "strm_grace_minutes": "传完等多久判缺 strm：建议 5~120 分钟",
-    "strm_suspect_remind_hours": "疑似异常催办间隔小时：0 为关闭催办",
-    "strm_suspect_remind_start_hour": "催办时段开始小时：建议 9",
-    "strm_suspect_remind_end_hour": "催办时段结束小时：建议 21",
-    "cd2_query_enabled": "上传中不判疑似、不删旧重传（查询 CD2 队列）",
-    "cd2_api_url": "CD2 API 地址：填 MoviePilot 容器能访问到的地址",
-    "cd2_api_token": "CD2 API Token：用于队列核对与健康自检",
-    # 映射级字段
-    "name": "任务备注名称：用于日志与清单前缀，建议用短名",
-    "src": "本地源目录：需在 MoviePilot 容器内可访问",
-    "dest": "CD2 挂载 115 目录：对应的网盘目标目录",
-    "strm_dir": "strm 目录：用于上传确认与刮削文件复制",
-    "pan_dir": "网盘目录：仅「先尝试生成 strm」需要",
-    "all_ext": "关闭=只传白名单扩展名；开启=该映射全部上传",
-    "cleanup_source": "确认上传成功后删除源文件（释放本地空间）",
-    "copy_sidecars": "把源目录的刮削文件复制到 strm 目录",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -554,6 +459,20 @@ def evaluate_params(
 # 运行时辅助（仍是纯标准库，便于 --noconftest 测试）
 # ---------------------------------------------------------------------------
 
+def _url_host(url: Any) -> str:
+    """取 URL 的 host（小写、不含端口）；解析失败或空返回空串。"""
+    text = str(url or "").strip().lower()
+    if not text:
+        return ""
+    try:
+        from urllib.parse import urlsplit
+
+        host = urlsplit(text).hostname
+    except Exception:
+        return ""
+    return str(host or "").strip().lower()
+
+
 def resolve_cd2_credentials(config_cfg: Optional[Dict[str, Any]],
                             stored_url: str,
                             stored_token: str) -> Dict[str, Any]:
@@ -563,6 +482,12 @@ def resolve_cd2_credentials(config_cfg: Optional[Dict[str, Any]],
     - 键缺失 → 仅当解析后的地址与已存地址一致才沿用已存 Token；地址换了而
       没填新 Token 时返回空 Token 并给出说明，绝不把已存 Token 发往新地址
     - 地址必须以 http:// 或 https:// 开头
+    - **SSRF 绑定**：解析后的 URL host 必须等于「已存地址 host」或
+      「运行时自存地址 host」之一，否则 `valid_scheme=False` 且不携带
+      Token —— 调用方必须标记未核实并放弃任何网络请求。凭据只能发往
+      配置里出现过的那个 host；`__init__` 用运行时 `self._cd2_api_url` 作为
+      `stored_url` 传入，即"自存地址"就是运行时地址，因此请求体里的任意
+      `cd2_api_url` 都无法把 Token 引到别的 host。
 
     返回 `{url, token, note, valid_scheme}`。
     """
@@ -570,6 +495,8 @@ def resolve_cd2_credentials(config_cfg: Optional[Dict[str, Any]],
     raw_url = cfg.get("cd2_api_url")
     url = str(raw_url).strip() if raw_url is not None and str(raw_url).strip() else str(stored_url or "").strip()
     note = ""
+    # 运行时自存地址的 host（stored_url 即传入的运行时地址，见 docstring）。
+    self_host = _url_host(stored_url)
     if "cd2_api_token" in cfg:
         token = str(cfg.get("cd2_api_token") or "").strip()
     else:
@@ -583,6 +510,13 @@ def resolve_cd2_credentials(config_cfg: Optional[Dict[str, Any]],
         else:
             token = ""
     valid_scheme = url.lower().startswith("http://") or url.lower().startswith("https://")
+    host = _url_host(url)
+    if valid_scheme and host and self_host and host != self_host:
+        # SSRF 绑定：Token 绝不发往与配置不同的 host —— 即使请求体显式填了新
+        # Token 也清空，valid_scheme=False 使调用方放弃任何网络请求。
+        valid_scheme = False
+        token = ""
+        note = note or "CD2 探测地址与已配置地址不一致，已拒绝探测（Token 不会发往该地址）"
     return {"url": url, "token": token, "note": note, "valid_scheme": valid_scheme}
 
 
@@ -592,6 +526,11 @@ class HealthFsPool:
     为什么不每次自检新建 `ThreadPoolExecutor`：FUSE 挂载卡死时线程会一直阻塞
     在内核 D 状态，每次新建都会泄漏新的非 daemon 线程并拖住进程退出。固定
     daemon 槽位把最坏泄漏封顶在 N 个，且不随调用次数增长。
+
+    队列入队项携带**绝对截止时刻**（probe 发起时 + budget_secs）：卡死的
+    工作线程不再消费队列时，截止时刻过期且尚未被消费的队列入队项会被丢弃
+    （永不对其执行 os.path.exists），否则它们会被卡死的工作线程「复活」后
+    无休止地重试。超时项仍返回 `'timeout'`，行为不变。
     """
 
     def __init__(self, workers: int = 2):
@@ -615,7 +554,12 @@ class HealthFsPool:
             item = self._q.get()
             if item is None:
                 return
-            path, holder = item
+            path, holder, deadline = item
+            # 截止时刻已过：丢弃，不再触碰文件系统（卡死的槽位不可能再处理它）
+            if deadline is not None and time.monotonic() > deadline:
+                holder["result"] = "timeout"
+                holder["done"].set()
+                continue
             try:
                 if not os.path.exists(path):
                     holder["result"] = "missing"
@@ -631,7 +575,11 @@ class HealthFsPool:
                 holder["done"].set()
 
     def probe(self, paths: Iterable[Any], budget_secs: float = 10.0) -> Dict[str, str]:
-        """并发探测一组路径，总预算 `budget_secs`；超时项返回 `'timeout'`。"""
+        """并发探测一组路径，总预算 `budget_secs`；超时项返回 `'timeout'`。
+
+        队列入队项带预算截止时刻；卡死的槽位不再消费时，过期未消费项被丢弃，
+        不会复活重试（见 `_loop`）。
+        """
         self._ensure_started()
         uniq: List[str] = []
         for p in paths:
@@ -641,7 +589,7 @@ class HealthFsPool:
         for p in uniq:
             holder = {"done": threading.Event(), "result": None}
             holders[p] = holder
-            self._q.put((p, holder))
+            self._q.put((p, holder, time.monotonic() + max(0.01, float(budget_secs))))
         deadline = time.monotonic() + max(0.01, float(budget_secs))
         out: Dict[str, str] = {}
         for p, holder in holders.items():
@@ -657,16 +605,7 @@ __all__ = [
     "LEVEL_NOTICE",
     "LEVEL_SEVERE",
     "LEVEL_UNVERIFIED",
-    "PRESET_KEEP",
-    "PRESET_SIDECAR",
-    "PRESET_STAGING",
-    "PRESET_CUSTOM",
-    "PRESET_LABELS",
-    "PRESET_VALUES",
-    "PARAM_HINTS",
     "overall_level",
-    "preset_of",
-    "preset_changes",
     "is_valid_cron",
     "cron_items",
     "evaluate_params",

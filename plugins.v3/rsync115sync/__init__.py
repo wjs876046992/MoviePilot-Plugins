@@ -2723,11 +2723,18 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 label = _pair_name(pair, idx)
                 src = str(pair.get("src") or "").strip()
                 strm_dir = str(pair.get("strm_dir") or "").strip()
+                dest = str(pair.get("dest") or "").strip()
                 if not src:
                     items.append(self._health_item(
                         f"env:pair:{idx}:src_missing_field", None, _health.LEVEL_SEVERE,
                         f"映射「{label}」未填写本地源目录",
                         "没有源目录无法同步；请在映射卡片填写本地源目录。",
+                        pair_index=idx))
+                if not dest:
+                    items.append(self._health_item(
+                        f"env:pair:{idx}:dest_missing_field", None, _health.LEVEL_SEVERE,
+                        f"映射「{label}」未填写 CD2 挂载 115 目录",
+                        "没有目标目录无法上传；请在映射卡片填写 CD2 挂载 115 目录。",
                         pair_index=idx))
                 else:
                     st = fs_result.get(src, "timeout")
@@ -2840,11 +2847,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                             continue
                         dest = str(pair.get("dest") or "").strip()
                         if not dest:
-                            items.append(self._health_item(
-                                f"env:pair:{idx}:dest_mount", None, _health.LEVEL_SEVERE,
-                                f"映射「{_pair_name(pair, idx)}」未填写 CD2 挂载 115 目录",
-                                "没有目标目录无法上传；请在映射卡片填写 CD2 挂载 115 目录。",
-                                pair_index=idx))
+                            # 空 dest 已在上面 CD2 无关循环里报 severe，这里跳过挂载核对
                             continue
                         res = _cd2.match_mount_for_dest(dest, mounts or {})
                         if res.get("matched"):
@@ -2941,6 +2944,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 before = None
         ledger = getattr(self, "_ledger", None)
         if ledger is None:
+            return {"success": True, "items": [], "degraded": True}
+        # 台账不可用（打不开/建表失败）时降级；只读查询失败由下方 except 降级
+        if not getattr(ledger, "usable", False):
             return {"success": True, "items": [], "degraded": True}
         try:
             items = ledger.recent_events(limit=n, before_id=before)
@@ -3172,7 +3178,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         # 事件流水按「每 key 最近 20 条 + 30 天时间窗口」有界保留（看板「最近动态」
         # 会读取它，离场文件的历史也要留到窗口自然过期）。
         try:
-            trimmed = self._ledger.trim_events()
+            trimmed = self._ledger.prune_events()
             if trimmed:
                 logger.info(f"[Rsync115Sync] 📒 事件流水已裁剪 {trimmed} 条"
                             f"（每 key 保留最近 20 条、最长 30 天）")
@@ -4472,7 +4478,13 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
 
 
     def _maybe_prune_events(self) -> None:
-        """每 24 小时节流裁剪一次事件流水（长运行实例也按 30 天窗口收敛）。"""
+        """每 24 小时节流裁剪一次事件流水（长运行实例也按 30 天窗口收敛）。
+
+        ⚠️ 节流戳只在裁剪**成功执行**后写入（v1.1.x 修正）：此前先写戳再裁剪，
+        裁剪失败/被吞时戳已经落库，下一次调用要等满 24 小时 —— 台账故障期间
+        事件流水完全无界的风险被"看起来在维护"的戳掩盖了。失败时记 warning 并
+        不落戳，下一轮（下一个 cron tick）即重试。
+        """
         ledger = getattr(self, "_ledger", None)
         if ledger is None:
             return
@@ -4483,13 +4495,23 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             last = 0.0
         if now - last < 86400:
             return
+        removed = 0
+        ok = False
         try:
-            self.save_data("last_event_prune", now)
-        except Exception:
-            pass
-        removed = ledger.prune_events(max_age_secs=30 * 86400, keep_per_key=20)
-        if removed:
-            logger.info(f"[Rsync115Sync] 📒 事件流水周期裁剪 {removed} 条（30 天窗口）")
+            removed = ledger.prune_events(max_age_secs=30 * 86400, keep_per_key=20)
+            ok = True
+        except Exception as exc:
+            logger.warning(
+                f"[Rsync115Sync] 事件流水周期裁剪失败（已忽略，下轮重试）: {exc}")
+        if ok:
+            # 节流戳只在裁剪成功执行后写入（v1.1.x 修正）：此前先写戳再裁剪，
+            # 裁剪失败/被吞时戳已经落库，下一次调用要等满 24 小时。失败时不落戳。
+            if removed > 0:
+                logger.info(f"[Rsync115Sync] 📒 事件流水周期裁剪 {removed} 条（30 天窗口）")
+            try:
+                self.save_data("last_event_prune", now)
+            except Exception:
+                pass
 
     def _scheduled_sync(self):
         """

@@ -541,7 +541,7 @@
 
         <!-- 标签 2：对账异常与失败清单 -->
         <div v-if="currentTab === 'failed'">
-          <div v-if="failedCount && (failedStateFilter === '' || failedStateFilter === 'broken')" class="d-flex flex-column ga-2">
+          <div v-if="failedCount && failedBrokenVisible" class="d-flex flex-column ga-2">
             <!-- 缺失未同步 + 大小残缺：合并为一个列表以便统一分页 -->
             <div v-for="entry in failedPaged.slice" :key="entry.kind + ':' + entry.file" class="failed-item-card d-flex flex-column flex-sm-row align-stretch align-sm-center justify-sm-space-between radius-lg pa-3 ga-2">
               <div class="list-row-main d-flex align-center overflow-hidden mr-sm-3 mr-0">
@@ -670,8 +670,8 @@
         <div v-if="currentTab === 'failed'">
 <!-- 有配置 strm 目录就渲染本区（即使清单为空）—— 否则用户找不到「主动扫描」
                入口，而扫描正是清单为空时最需要的功能（发现从未被观察过的坏文件） -->
-          <div v-if="strmConfigured && (failedStateFilter === '' || failedStateFilter === 'strm' || failedStateFilter === 'watching')" class="mt-4">
-            <template v-if="failedStateFilter === '' || failedStateFilter === 'strm'">
+          <div v-if="strmConfigured && failedStrmVisible" class="mt-4">
+            <template v-if="failedStrmVisible">
             <div class="d-flex align-center flex-wrap ga-2 mb-2">
               <v-icon size="18" color="warning">mdi-television-classic-off</v-icon>
               <span class="font-weight-bold text-body-2">strm 疑似上传异常 ({{ strmSuspectCount }})</span>
@@ -830,7 +830,7 @@
                  strm 出来了（刚跑完生成任务），却只能干等下一轮巡检（最长 30 分钟）。
                  补生成之后的等待尤其需要这个按钮：助手是异步长任务，用户想知道
                  「到底出来了没」只能靠它。 -->
-            <div v-if="watchingCount && (failedStateFilter === '' || failedStateFilter === 'watching')" class="d-flex align-center flex-wrap ga-2 mb-2">
+            <div v-if="watchingCount && failedWatchingVisible" class="d-flex align-center flex-wrap ga-2 mb-2">
               <span class="text-caption text-medium-emphasis">
                 观察期 {{ watchingCount }} 个文件
               </span>
@@ -1330,6 +1330,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import CollapsibleNote from './CollapsibleNote.vue'
+import { overallChipColor, overallChipLabel, formatCheckedTime } from '../healthDisplay.js'
 
 const props = defineProps({
   model: { type: Object, default: () => ({}) },
@@ -1345,9 +1346,19 @@ const retrying = ref(false)
 const currentTab = ref('queue')
 const actionMsg = ref('')
 
-// 流转链路过滤（不持久化）：空串代表合并拉取，与 goFlow / 手动点 Tab 配合
+// 流转链路过滤（不持久化）：空串代表合并拉取，与 goFlow / 手动点 Tab 配合。
+// 两个 ref 是**状态**，kind → tab/query/sections 的映射只在 FLOW_FILTERS 一处：
+// goFlow、flowFilterLabel、tabStateQuery、fetchTabItems、goToPage 与模板门控
+// 全部从这里取 query/sections，不再各自散落字符串对。
 const queueStateFilter = ref('')
 const failedStateFilter = ref('')
+const FLOW_FILTERS = {
+  cooling: { tab: 'queue', label: '冷却缓冲中', query: 'cooling', sections: [] },
+  ready: { tab: 'queue', label: '冷却就绪待传', query: 'ready', sections: [] },
+  broken: { tab: 'failed', label: '对账异常', query: 'broken', sections: ['broken'] },
+  strm: { tab: 'failed', label: 'strm 疑似异常', query: 'suspect', sections: ['strm'] },
+  watching: { tab: 'failed', label: '观察确认中', query: 'watching', sections: ['watching'] },
+}
 const healthSummary = ref(null)
 const healthChecking = ref(false)
 const healthError = ref('')
@@ -1492,32 +1503,21 @@ const exceptionSummaryHasWarning = computed(() =>
 )
 
 const flowFilterLabel = computed(() => {
-  if (queueStateFilter.value === 'cooling') return '冷却缓冲中'
-  if (queueStateFilter.value === 'ready') return '冷却就绪待传'
-  if (failedStateFilter.value === 'broken') return '对账异常'
-  if (failedStateFilter.value === 'strm') return 'strm 疑似异常'
-  if (failedStateFilter.value === 'watching') return '观察确认中'
-  return ''
+  const spec = FLOW_FILTERS[failedStateFilter.value] || FLOW_FILTERS[queueStateFilter.value]
+  return spec ? spec.label : ''
 })
 
-function overallChipColor(overall) {
-  return { ok: 'success', notice: 'warning', severe: 'error', unverified: 'info' }[overall] || 'default'
-}
-
-function overallChipLabel(overall, counts) {
-  const c = counts || {}
-  if (overall === 'ok') return '环境正常，参数合理'
-  if (overall === 'severe') return `发现 ${c.severe || 0} 项严重问题`
-  if (overall === 'unverified') return `部分项目未核实（${c.unverified || 0} 项）`
-  return `可正常使用，有 ${c.notice || 0} 项建议优化`
-}
-
-function formatCheckedTime(ts) {
-  const d = new Date(Number(ts) * 1000)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-}
+// 失败清单三个子区块的门控：未过滤（合并拉取）或当前过滤的 sections 含本区块。
+// 判据统一从 FLOW_FILTERS 取，模板不再各自写字符串对。
+const failedBrokenVisible = computed(() =>
+  !failedStateFilter.value
+  || (FLOW_FILTERS[failedStateFilter.value]?.sections || []).includes('broken'))
+const failedStrmVisible = computed(() =>
+  !failedStateFilter.value
+  || (FLOW_FILTERS[failedStateFilter.value]?.sections || []).includes('strm'))
+const failedWatchingVisible = computed(() =>
+  !failedStateFilter.value
+  || (FLOW_FILTERS[failedStateFilter.value]?.sections || []).includes('watching'))
 
 async function loadHealthSummary() {
   try {
@@ -2345,6 +2345,9 @@ function notifySwitch() {
   emit('switch')
 }
 
+// tabStateQuery 是**自包含**纯函数：它是被 node 用例单独抽出执行的，
+// 模块级常量进不去 eval 沙箱，所以映射字面量写在这里（与 FLOW_FILTERS.query 同源，
+// 两处都只表达「kind → 取数 state」，新增过滤只改 FLOW_FILTERS + 这里）。
 function tabStateQuery(tab, qFilter, fFilter) {
   if (tab === 'queue') return qFilter || 'cooling,ready'
   if (tab === 'failed') {
@@ -2356,20 +2359,11 @@ function tabStateQuery(tab, qFilter, fFilter) {
 }
 
 function goFlow(kind) {
-  let targetTab = 'queue'
-  if (kind === 'cooling') {
-    queueStateFilter.value = 'cooling'; failedStateFilter.value = ''; targetTab = 'queue'
-  } else if (kind === 'ready') {
-    queueStateFilter.value = 'ready'; failedStateFilter.value = ''; targetTab = 'queue'
-  } else if (kind === 'watching') {
-    failedStateFilter.value = 'watching'; queueStateFilter.value = ''; targetTab = 'failed'
-  } else if (kind === 'broken') {
-    failedStateFilter.value = 'broken'; queueStateFilter.value = ''; targetTab = 'failed'
-  } else if (kind === 'strm') {
-    failedStateFilter.value = 'strm'; queueStateFilter.value = ''; targetTab = 'failed'
-  } else {
-    return
-  }
+  const spec = FLOW_FILTERS[kind]
+  if (!spec) return
+  queueStateFilter.value = spec.tab === 'queue' ? spec.query : ''
+  failedStateFilter.value = spec.tab === 'failed' ? spec.query : ''
+  const targetTab = spec.tab
   pageQueue.value = 1
   pageFailed.value = 1
   pageWatching.value = 1
@@ -2403,6 +2397,10 @@ function onManualTabClick() {
 }
 
 function goPendingCleanup() {
+  // 切到待清理时清掉流转过滤：过滤芯片描述的是队列/异常清单的取数口径，
+  // 留在待清理页上会让「当前仅显示：…」指向一个并不生效的过滤。
+  queueStateFilter.value = ''
+  failedStateFilter.value = ''
   currentTab.value = 'pending_cleanup'
 }
 
@@ -2471,14 +2469,17 @@ async function fetchTabItems(skipPendingCleanup = false) {
     const filtered = failedStateFilter.value
     if (filtered) {
       const q = tabStateQuery('failed', '', filtered)
-      const wanted = new Set(q.split(','))
-      if (!wanted.has('broken')) failedPageData.value = { items: [], total: 0, page: 1, pages: 1 }
-      if (!wanted.has('watching')) watchingPageData.value = { items: [], total: 0, page: 1, pages: 1 }
-      if (!wanted.has('suspect')) strmPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      // sections 的「strm」对应取数 state 'suspect'（与 FLOW_FILTERS.query 同源）
+      const sections = (FLOW_FILTERS[filtered]?.sections || []).map((s) => ({
+        broken: 'broken', watching: 'watching', strm: 'suspect',
+      }[s]))
+      if (!sections.includes('broken')) failedPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      if (!sections.includes('watching')) watchingPageData.value = { items: [], total: 0, page: 1, pages: 1 }
+      if (!sections.includes('suspect')) strmPageData.value = { items: [], total: 0, page: 1, pages: 1 }
       const reqs = []
-      if (wanted.has('broken')) reqs.push(fetchItemsPage('broken', pageFailed, failedPageData, 'failed'))
-      if (wanted.has('watching')) reqs.push(fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'))
-      if (wanted.has('suspect')) reqs.push(fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'))
+      if (sections.includes('broken')) reqs.push(fetchItemsPage('broken', pageFailed, failedPageData, 'failed'))
+      if (sections.includes('watching')) reqs.push(fetchItemsPage('watching', pageWatching, watchingPageData, 'watching'))
+      if (sections.includes('suspect')) reqs.push(fetchItemsPage('suspect', pageStrm, strmPageData, 'strm'))
       await Promise.all(reqs)
     } else {
       await Promise.all([
@@ -2504,13 +2505,13 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
     const state = tabStateQuery('queue', queueStateFilter.value, '') || 'cooling,ready'
     await fetchItemsPage(state, pageQueue, queuePageData)
   } else if (listKey === 'failed' || listKey === 'watching' || listKey === 'strm') {
-    const f = failedStateFilter.value
-    if (f === 'broken') {
-      await fetchItemsPage('broken', pageFailed, failedPageData)
-    } else if (f === 'watching') {
-      await fetchItemsPage('watching', pageWatching, watchingPageData)
-    } else if (f === 'strm') {
-      await fetchItemsPage('suspect', pageStrm, strmPageData)
+    const spec = failedStateFilter.value ? FLOW_FILTERS[failedStateFilter.value] : null
+    if (spec) {
+      // 过滤激活时：按 FLOW_FILTERS 的 query 取数，目标 ref 由过滤决定
+      // （原实现即如此 —— 过滤激活时 listKey 只用于进入本分支）。
+      if (spec.query === 'broken') await fetchItemsPage('broken', pageFailed, failedPageData)
+      else if (spec.query === 'watching') await fetchItemsPage('watching', pageWatching, watchingPageData)
+      else await fetchItemsPage('suspect', pageStrm, strmPageData)
     } else if (listKey === 'failed') {
       await fetchItemsPage('broken', pageFailed, failedPageData)
     } else if (listKey === 'watching') {
