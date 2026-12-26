@@ -1,6 +1,7 @@
 import os
 import re
 import shlex
+import tempfile
 import shutil
 import subprocess
 import threading
@@ -5131,10 +5132,19 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 logger.info(f"[Rsync115Sync] [{pair_name}] 待传输 {len(pair_files)} 个文件:")
                 for _p in pair_files:
                     logger.info(f"[Rsync115Sync] [{pair_name}]   - {_p}")
-                temp_list_file = f"/tmp/rsync_files_{int(time.time())}_{idx}.txt"
-                with open(temp_list_file, "w", encoding="utf-8") as f:
-                    for item in pair_files:
-                        f.write(f"{item}\n")
+                # 用 tempfile 原子创建唯一 0600 文件，避免 `/tmp/rsync_files_<秒>_<idx>.txt`
+                # 可预测路径在热重载瞬间与旧线程冲突、或跟随恶意软链的问题
+                fd, temp_list_file = tempfile.mkstemp(prefix="rsync115sync-", suffix=".txt")
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        for item in pair_files:
+                            f.write(f"{item}\n")
+                except Exception:
+                    try:
+                        os.remove(temp_list_file)
+                    except OSError:
+                        pass
+                    raise
                 cmd.append(f"--files-from={temp_list_file}")
 
                 cmd.extend([f"{src}/", dest])
@@ -5370,11 +5380,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                         # 保守：本批记为仍缺失，仅用于本轮报告；**不写失败清单**
                         # （它们仍留在原队列，下一轮继续判）
                         total_missing.extend(attempted_keys)
-                    if mode == "backfill":
-                        for rel_p in pair_files:
-                            k = f"{pair_name}:{rel_p}"
-                            if k not in self._backfill_done_keys:
-                                self._backfill_done_keys.add(k)
+                    # 注意：不可用时绝不能把 backfill 的 key 加进 _backfill_done_keys，
+                    # 否则会被末尾「移除已处理 key」逻辑从补传队列永久删掉，
+                    # 而 unsettled_keys 又让它不进失败清单 —— 两边同时丢失跟踪。
                     continue
 
                 # ⚠️ 对账是**整轮里最耗时的一段**，而它不是 rsync 干的 ——

@@ -339,3 +339,9 @@ unifiedPaths 与 5 个 custom* 开关）。放在 `applyLoadedData()` 可以同�
 `loadConfig()` 与 `resetToLoadedSnapshot()` 两条路径，且保证 reconcile 在
 baseline 生成之前完成 —— 否则统一表的内容会被算进 `isDirty` 的差异里，
 一打开配置页就显示「有未保存修改」。
+
+### 2026-12-26：302 路径参数解析移出事件循环（二次开发安全小项）
+
+- 核对上游 `DDSRem-Dev/MoviePilot-Plugins` `main` 最新提交仍为 `8cc17862`（2026-11-25，与本仓基线一致，无上游更新可同步）；`api.py` 修改前与上游逐字节一致。
+- 改动：`redirect_url_get_path` / `redirect_url_post_path` / `redirect_url_head_path` 中直接调用同步 `Api._resolve_pickcode_from_args`（路径模式会查同步 DB、未命中时再发同步 115 网络请求），改为 `await asyncio.to_thread(Api._resolve_pickcode_from_args, args, pickcode)`，避免阻塞宿主事件循环。
+- 版本字段保持 `3.5.0`（alpha 规则，不发市场）。

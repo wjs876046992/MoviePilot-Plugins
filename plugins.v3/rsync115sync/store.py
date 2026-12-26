@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import logging
 import threading
 import time
 from collections.abc import MutableMapping
@@ -162,9 +163,11 @@ class Store:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
         conn.row_factory = sqlite3.Row
-        # 与 animeupscale 同口径：等锁 30 秒、WAL 模式（读不阻塞写）
+        # 与 animeupscale 同口径：等锁 30 秒、WAL 模式（读不阻塞写）。
+        # `journal_mode=WAL` 是数据库文件的**持久属性**，只在 `_init_schema`
+        # 建库时设一次即可；每次连接重跑会在高并发读写交替时额外抢文件级锁。
         conn.execute("PRAGMA busy_timeout=30000")
-        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
 
     def _write(self, sql: str, params: Iterable[Any] = ()) -> bool:
@@ -185,8 +188,19 @@ class Store:
             with self._connect() as conn:
                 conn.execute(sql, tuple(params))
             return True
-        except Exception:
+        except Exception as exc:
+            self._warn_write_failed("write", exc)
             return False
+
+    def _warn_write_failed(self, kind: str, exc: Exception) -> None:
+        """写失败节流告警：台账写失败不该打断同步，但也不能在日志里完全隐形。"""
+        now = time.time()
+        last = getattr(self, "_last_write_warn_ts", 0.0)
+        if now - last >= 300:
+            self._last_write_warn_ts = now
+            logging.getLogger("rsync115sync.store").warning(
+                f"[Rsync115Sync] ⚠ 台账 {kind} 写库失败（5 分钟内只告警一次）：{exc}"
+            )
 
     def _write_count(self, sql: str, params: Iterable[Any] = ()) -> int:
         """
@@ -199,7 +213,8 @@ class Store:
                 before = conn.total_changes
                 conn.execute(sql, tuple(params))
                 return conn.total_changes - before
-        except Exception:
+        except Exception as exc:
+            self._warn_write_failed("write_count", exc)
             return 0
 
     def _query(self, sql: str, params: Iterable[Any] = ()) -> List[sqlite3.Row]:
@@ -269,6 +284,9 @@ class Store:
                 );
                 """
             )
+            # WAL 是数据库文件的持久属性，仅在建库时设置一次（_connect 不再每次重设）
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
 
     def _upgrade_schema(self) -> None:
         """

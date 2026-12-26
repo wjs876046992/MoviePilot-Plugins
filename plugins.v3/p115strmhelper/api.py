@@ -1,3 +1,4 @@
+import asyncio
 from base64 import b64encode, b64decode
 from io import BytesIO
 from datetime import datetime
@@ -992,9 +993,7 @@ class Api:
         """
         115 网盘 302 跳转 (GET)
         """
-        resolved_pickcode, error_response = Api._resolve_pickcode_from_args(
-            args, pickcode
-        )
+        await asyncio.to_thread(Api._resolve_pickcode_from_args, args, pickcode)
         if error_response:
             return error_response
         if not resolved_pickcode:
@@ -1016,9 +1015,7 @@ class Api:
         """
         115 网盘 302 跳转 (POST)
         """
-        resolved_pickcode, error_response = Api._resolve_pickcode_from_args(
-            args, pickcode
-        )
+        await asyncio.to_thread(Api._resolve_pickcode_from_args, args, pickcode)
         if error_response:
             return error_response
         if not resolved_pickcode:
@@ -1040,9 +1037,7 @@ class Api:
         """
         115 网盘 302 跳转 (HEAD)
         """
-        resolved_pickcode, error_response = Api._resolve_pickcode_from_args(
-            args, pickcode
-        )
+        await asyncio.to_thread(Api._resolve_pickcode_from_args, args, pickcode)
         if error_response:
             return error_response
         if not resolved_pickcode:

@@ -1,0 +1,129 @@
+"""
+代码扫描报告安全小项的回归测试（无后端环境可运行）：
+1. P0-1：挂载目录不可用时，backfill 的 key 不得被标记进 _backfill_done_keys，
+   否则会被从补传队列移除，同时因 unsettled_keys 又不进失败清单 —— 两边同时丢失。
+2. P1-2：临时 files-from 清单用 tempfile.mkstemp 原子创建（0600 唯一名），
+   不再拼可预测的 /tmp/rsync_files_<秒>_<idx>.txt；写文件异常时清理临时文件。
+3. P2-2：store.py 只在 _init_schema 设置 journal_mode=WAL（持久属性），
+   每次连接不再重设；写失败有节流 warning 而非完全静默。
+"""
+
+import importlib.util
+import logging
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugins.v3" / "rsync115sync"
+INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+
+
+def _load_store_module():
+    spec = importlib.util.spec_from_file_location("_rsync_store_audit_test", PLUGIN_DIR / "store.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _extract_not_audit_block() -> str:
+    i = INIT_SRC.index("if not audit_valid:")
+    j = INIT_SRC.index("\n                    continue", i)
+    return INIT_SRC[i:j]
+
+
+def test_backfill_unsettled_does_not_mark_backfill_done():
+    import ast
+    tree = ast.parse(INIT_SRC)
+    found = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        cond_src = ast.unparse(node.test)
+        if cond_src != "not audit_valid":
+            continue
+        found = True
+        body_src = "\n".join(ast.unparse(stmt) for stmt in node.body)
+        assert "_backfill_done_keys" not in body_src, (
+            "not audit_valid 分支不得往 _backfill_done_keys 里加 key，"
+            "否则末尾推进逻辑会把未传输的补传文件从队列永久删掉"
+        )
+        assert "unsettled_keys.update" in body_src
+    assert found, "未找到 if not audit_valid 分支"
+
+
+def test_temp_list_file_uses_mkstemp_not_predictable_path():
+    assert "tempfile.mkstemp(" in INIT_SRC
+    assert '"/tmp/rsync_files_' not in INIT_SRC, "仍存在可预测的 /tmp 固定清单路径"
+    i = INIT_SRC.index("fd, temp_list_file = tempfile.mkstemp(")
+    seg = INIT_SRC[i:i + 650]
+    assert "os.fdopen(fd" in seg and "os.remove(temp_list_file)" in seg
+
+
+def test_store_sets_wal_only_at_init_and_synchronous_normal_per_conn(tmp_path):
+    mod = _load_store_module()
+    src = (PLUGIN_DIR / "store.py").read_text(encoding="utf-8")
+    # _connect 中不再有 journal_mode 语句
+    c_start = src.index("def _connect(self)")
+    c_end = src.index("def _write(", c_start)
+    import ast
+    c_tree = ast.parse(src[c_start:c_end].split("\n", 1)[1].replace("\n    ", "\n") if False else "pass")
+    # 用 AST 提取 _connect 内字符串常量，避免注释里的关键字误报
+    full_tree = ast.parse(src)
+    for node in ast.walk(full_tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_connect":
+            strs = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            assert not any("journal_mode" in t for t in strs), "每次连接不应重设 journal_mode"
+            assert any("synchronous=NORMAL" in t for t in strs)
+    # 确认 _init_schema 里设置了 journal_mode=WAL
+    init_strs = [
+        n.value
+        for node in full_tree.body
+        for cls in [node]
+        if isinstance(cls, ast.ClassDef)
+        for m in cls.body
+        if isinstance(m, ast.FunctionDef) and m.name == "_init_schema"
+        for n in ast.walk(m)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    ]
+    assert any("journal_mode=WAL" in t for t in init_strs)
+
+    # 行为验证：新建库 journal_mode 已是 wal，重连保持 wal 且 synchronous=NORMAL(1)
+    db = tmp_path / "ledger.db"
+    s = mod.Store(db)
+    assert s.usable is True
+    conn = s._connect()
+    try:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+        # synchronous=1 即 NORMAL
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
+    finally:
+        conn.close()
+    conn2 = s._connect()
+    try:
+        assert conn2.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    finally:
+        conn2.close()
+
+
+def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
+    mod = _load_store_module()
+    db = tmp_path / "ledger.db"
+    s = mod.Store(db)
+    s._last_write_warn_ts = 0.0  # 强制允许第一次告警
+    # 关闭数据库文件所在目录写权限不可靠（root 下仍可读）；直接关掉底层连接工厂抛错
+    orig_connect = s._connect
+
+    def _boom():
+        raise sqlite3.OperationalError("database is locked (simulated)")
+
+    s._connect = _boom
+    try:
+        with caplog.at_level(logging.WARNING, logger="rsync115sync.store"):
+            assert s._write("UPDATE meta SET v='1' WHERE k='x'") is False
+            assert s._write("UPDATE meta SET v='2' WHERE k='x'") is False  # 5 分钟窗口内第二次不重复告警
+        warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warns) == 1
+        assert "database is locked" in warns[0].getMessage()
+    finally:
+        s._connect = orig_connect
