@@ -11,7 +11,7 @@
         <div>
           <v-card-title class="text-subtitle-1 font-weight-bold pa-0 d-flex align-center">
             115 网盘同步配置
-            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.1.3</v-chip>
+            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.1.4</v-chip>
           </v-card-title>
           <div class="header-subtitle text-caption text-medium-emphasis">按场景选好目录就能跑；高级参数在下方「详细设置」按需展开</div>
         </div>

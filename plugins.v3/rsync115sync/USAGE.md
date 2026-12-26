@@ -3,7 +3,7 @@
 > 面向使用者的操作手册。开发与设计说明见 [DEVELOPMENT.md](./DEVELOPMENT.md)，
 > 待办事项见 [TODO.md](./TODO.md)。
 >
-> 当前版本：**v1.1.1**（版本号与插件类 `plugin_version` 一致，见 package.v3.json）
+> 当前版本：**v1.1.4**（版本号与插件类 `plugin_version` 一致，见 package.v3.json）
 
 ---
 
