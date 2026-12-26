@@ -33,6 +33,7 @@ from .paths import (
     valid_exts_of as _valid_exts_of,
 )
 from .ignore import is_ignored as _ignore_is_ignored
+from .paths import ext_of as _ext_of, valid_extension as _wh_valid_extension
 from . import (
     _ingest_stamp,
     _today_start_ts,
@@ -41,24 +42,10 @@ from . import (
 )
 
 
+# 注意：on_webhook_message 是宿主按声明类类名解析的事件处理器，必须留在 Rsync115Sync
+# 类体内，本 Mixin 不承载该入口（webhook_parser 是 module 方法，可在此）。
 class IngestMixin:
     """入库域方法集合（源端扫描 / webhook / 伴生复制）。"""
-
-    @eventmanager.register(EventType.WebhookMessage)
-    def on_webhook_message(self, event: Event):
-        """
-        事件入口：仅做异常兜底，业务逻辑见 _handle_webhook_event。
-
-        Entry point for host-delivered webhooks (Emby today; any module that ships a
-        webhook_parser tomorrow). Guarded so a malformed payload can never be
-        recorded as a host-level plugin error.
-        """
-        try:
-            self._handle_webhook_event(event)
-        except Exception as err:
-            logger.error(f"[Rsync115Sync] v{self.plugin_version} 处理 webhook 事件时异常"
-                         f"（已兜底，不影响其它事件）: {err}")
-            logger.debug(f"[Rsync115Sync] webhook 事件异常堆栈:\n{traceback.format_exc()}")
 
 
     def _enqueue_ingest_paths(self, raw_paths: List[str], source: str,
@@ -1103,3 +1090,238 @@ class IngestMixin:
                 continue
             sidecars.append(f"{parent_rel}/{name}" if parent_rel else name)
         return sidecars
+
+    @classmethod
+    def _claims_for_us(cls, *sources: Any) -> bool:
+        """判断任一载体里是否显式声明了「发给本插件」。"""
+        for source in sources:
+            for key, value in cls._iter_flat_items(source):
+                if key in cls._WEBHOOK_TARGET_KEYS and str(value).strip().lower() == cls.WEBHOOK_TARGET:
+                    return True
+        return False
+
+    @staticmethod
+    def _query_of(args: Any) -> Dict[str, Any]:
+        """把宿主传来的 args（QueryParams 或 dict）归一成 dict。"""
+        if not args:
+            return {}
+        try:
+            return {str(k): v for k, v in dict(args).items()}
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _wh_stat() -> Dict[str, Any]:
+        """
+        新建一份 webhook 运行态模板。
+
+        计数键清单只在这里出现一次：`init_plugin` 用它初始化、`_note_webhook` 用它
+        兜底（`__new__` 构造的测试实例、或跨版本的旧数据文件都可能缺字段）。
+        两处各写一份的话，新增一个计数键必然漏掉其中一处，表现为看板取键 KeyError。
+        """
+        return {
+            "received": 0,          # 收到的 webhook 事件数（含被过滤的非入库类）
+            "ingested": 0,          # 真正入队的文件数
+            "rejected": 0,          # 被防护链或白名单拒绝的请求数
+            "unrecognized": 0,      # 收到了但没解析出路径的次数
+            "last_ts": 0.0,
+            "last_channel": "",
+            "last_event": "",
+            "last_source": "",
+            "last_payload_shape": "",
+            # 注：曾有一份「最近报文样本（含值）」的环形缓冲。它随看板样本区一并
+            # 移除 —— 样本的唯一消费者就是那块看板区域，留着只会让插件持续
+            # 抓取并落盘完整报文体（截断脱敏后仍是用户数据），而没有任何人读它。
+            # 排查仍靠 last_payload_shape（字段结构）与四个计数。
+            # 平台 webhook 端点**正在返回非 200**：多为发送端 Content-Type 与
+            # body 形态不匹配（如 multipart 却没有 boundary），请求在进入
+            # webhook_parser 之前就被拒。详见 _log_webhook_route_failure。
+            "route_failed": False,
+            "route_status": 0,
+            "route_warned_ts": 0.0,
+            "route_last_ts": 0.0,
+            # 宿主解析入口收到的「声明发往本插件」的报文数（认领成功与否都计）。
+            # 与 received 的分工：received 记的是宿主**广播回来**的事件，
+            # 只覆盖认领成功那条路；claimed 记的是入口到达量 ——
+            # 只有它能区分「报文没到插件」与「到了但认领失败」。
+            "claimed": 0,
+            "last_claimed_ts": 0.0,
+            "last_claimed_shape": "",
+        }
+
+    @staticmethod
+    def _list_dir_cached(cache: Dict[str, Optional[List[str]]], abs_dir: str) -> Optional[List[str]]:
+        """
+        带缓存的目录列举：同一次补传扫描内，每个目录只真正 listdir 一次。
+
+        Cached directory listing: each directory is listed at most once per scan.
+
+        为什么需要：`_find_sidecar_files` 会对**每个媒体文件**调用一次，
+        若同一季目录下有 24 集，就会对同一个目录重复 listdir 24 次。
+        一个 50 季的库会产生上万次重复系统调用（纯本地 IO，不碰 115，
+        但足以让扫描明显变慢）。缓存后每个目录只列一次。
+        Without this, a season directory with 24 episodes gets listed 24 times;
+        a 50-season library wastes thousands of redundant syscalls.
+        """
+        if abs_dir in cache:
+            return cache[abs_dir]
+        try:
+            entries = os.listdir(abs_dir)
+        except OSError:
+            entries = None          # 目录不存在或无权限：缓存失败结果，避免反复重试
+        cache[abs_dir] = entries
+        return entries
+
+    def _enqueue_one_path(self, file_path: str, own_pair: Dict[str, Any], src_root: str,
+                          pair_name: str, now_ts: float, counts: Dict[str, int],
+                          skipped_ext: Optional[Dict[str, int]] = None,
+                          from_scan: bool = False,
+                          override_basis: Optional[float] = None) -> str:
+        """
+        对**单个文件**做完整入队判定，返回入队的相对路径（未入队返回空串）。
+
+        从 `_enqueue_ingest_paths` 的循环体里抽出来，使「直接推文件」与
+        「推目录、展开成文件」走**完全同一套**判据（扩展名 / 忽略清单 / 幂等）。
+        分开写迟早出现两条路径的行为漂移。
+
+        :param skipped_ext: 被扩展名闸门挡下时的分桶累加器（扩展名 → 次数）。
+            传 None 表示调用方不需要这个维度（单测直调常见）。
+        :param from_scan: 候选是否来自源端扫描。它只影响「取不到 mtime 时」的兜底
+            方向（见 `_cooldown_basis`），默认 False = 信任发现时刻（webhook 路径）。
+        :param override_basis: 指定冷却基准时间戳。主要用于「同主名伴生字幕」或
+            「all_ext 兄弟文件」强制继承主媒体视频的基准时间，确保同批冷却并同一轮上传。
+        """
+        if not _wh_valid_extension(own_pair, file_path, self._media_extensions):
+            counts["skipped"] += 1
+            if skipped_ext is not None:
+                # 按扩展名分桶 + 留一条 **info** 级日志。
+                # 这里原先只 `counts["skipped"] += 1`，而汇总日志把 skipped
+                # 写在 debug 级 —— 于是「某一类文件全都被丢弃」在日志与看板上
+                # 都不留任何痕迹（2026-09-25 之前音频就是这样全丢的）。
+                # 只对**未知扩展名**打 info 且每条扩展名只打一次（由桶判定），
+                # 避免大批量入库时刷屏。
+                raw_ext = _ext_of(file_path)
+                bucket = raw_ext or "(无扩展名)"
+                first_time = skipped_ext.get(bucket, 0) == 0
+                skipped_ext[bucket] = skipped_ext.get(bucket, 0) + 1
+                if first_time:
+                    shown = f".{raw_ext}" if raw_ext else "无扩展名"
+                    logger.info(f"[Rsync115Sync] ⏭ 扩展名未纳入同步白名单，跳过（{shown}）："
+                                f"{file_path}；如需同步请在配置页「同步的扩展名」中加入该扩展名")
+            return ""
+
+        # 0 字节文件不是媒体：整理工具可能在下载未完成时就把同名文件落到源目录。
+        # 放进队列后，冷却到期时 rsync 会以 --size-only 判定「大小不同」，
+        # 把云端已有的正常文件覆盖成 0 字节。跳过而不是忽略 —— 文件补齐内容后
+        # ctime 刷新，会被下一次扫描重新发现并正常入队。
+        # A zero-byte file is not media: syncing it would overwrite the good
+        # cloud copy with an empty one. Skip (not ignore) so it can be re-ingested.
+        try:
+            if os.path.getsize(file_path) == 0:
+                counts["skipped"] += 1
+                logger.info(f"[Rsync115Sync] ⏭ 源文件为 0 字节（尚未写入完成），暂不入队: {file_path}")
+                return ""
+        except OSError:
+            pass
+
+        rel_path = os.path.relpath(file_path, src_root)
+        queue_key = f"{pair_name}:{rel_path}"
+        if self._is_ignored(queue_key):
+            # 忽略清单优先级最高：否则被忽略的文件会从 webhook 这条新路
+            # 重新进队，表现为「明明忽略了却还在同步」。
+            counts["skipped"] += 1
+            return ""
+        # 幂等：已在队列中的条目保留原冷却基准，不刷新计时。
+        # durable outbox 是 at-least-once，webhook 发送端也常带重试，源端扫描更是
+        # 每轮都会重新看到同一批文件；无条件覆盖会让「1 小时前入库的文件」永远
+        # 走不完冷却 —— 表现为「队列一直有东西、却永远没有就绪的」。
+        # Idempotent: an entry already queued keeps its original cool-down basis.
+        if queue_key in self._pending_queue:
+            counts["duplicate"] += 1
+            return ""
+
+        basis = override_basis if override_basis is not None else self._cooldown_basis(file_path, now_ts, from_scan)
+        self._pending_queue[queue_key] = basis
+        counts["added"] += 1
+        return rel_path
+
+    def _cooldown_basis(self, file_path: str, discovered_ts: float,
+                        from_scan: bool) -> float:
+        """
+        计算一个队列条目的**冷却基准时刻** —— 本插件冷却判据的唯一入口。
+
+        Compute the cool-down basis timestamp for a queue entry. This is the single
+        entry point of the cool-down predicate.
+
+        规则 / rule:
+
+            基准 = min(发现时刻, mtime)        到期 = 基准 + delay_hours
+
+        它同时解决**两件方向相反**的事，这是取 min 而不是二选一的原因：
+
+        | 场景 | mtime 相对发现时刻 | 基准取谁 | 效果 |
+        |---|---|---|---|
+        | 插件重载期间错过的文件 | 更旧 | **mtime** | 立即到期 → 下一轮就补传 |
+        | 刚落地 / 正在写入的文件 | 更新或相等 | **发现时刻** | 等满冷却 → 不传半截文件 |
+        | 未来时间戳（工具写错） | 更新 | **发现时刻** | 夹紧，不会"立刻到期" |
+
+        第二行覆盖了源端扫描最危险的那个场景：**扫描没有"文件写完了"这个信号**
+        （事件方案有，宿主只在整理完成后才广播），它唯一看得见的是 mtime，而
+        正在写入的文件 mtime 恰好是最新的。用 min + 足够长的冷却期，等价于
+        「等这个文件写完」，同时保留「等外挂字幕到齐」这个原始职责。
+
+        ## 关于 `cp -p` / `rsync -a` 保留旧时间戳（**实测结论，别照抄想当然的说法**）
+
+        本方法**不**为这类文件提供保护，而且**不需要** —— 实测（2026-09-25，
+        `cp -p` 一个 200MB 文件，50ms 采样目标端 mtime）：
+
+            写入阶段   mtime ≈ 当前时间      ← 此时 min 取"发现时刻" → 照常冷却
+            写完那一刻 mtime = 源端老时间戳  ← 此时 min 取"老 mtime" → 立即上传
+
+        `cp -p` / `rsync -a` 都在**内容写完之后**才设置 mtime，所以「看见老 mtime」
+        本身就意味着「这个文件已经拷完了」；而正在写的那些文件带的是当前时间，
+        由 min 正常纳入冷却。这正是上面第二行。
+        （`rsync` 更进一步：目标端是"临时名写完后 rename"，文件以最终 mtime
+        原子出现，连"看到半截"的窗口都没有。）
+
+        仍未覆盖的：某工具**原地写入**且从第一刻起就带着源端老时间戳（既不 rename、
+        也不先写 now）。这类写入在实测里没有出现，真要根除需要"到期时比对 mtime
+        是否仍等于发现时的快照"，代价是队列值与持久化结构都要改 —— 见 TODO。
+
+        Measured: cp -p sets mtime only after the copy finishes, so an old mtime
+        means the file is complete. The in-progress case carries "now" and is
+        handled by min. Do not claim this function guards against cp -p.
+
+        ## 与「扫描用什么判据」的分工（v0.5.10，别把两者混为一谈）
+
+        这里刻意**继续用 mtime**，尽管源端扫描的入选判据已改为
+        `_ingest_stamp`（max(mtime, ctime)）。两者回答的是不同问题：
+
+          · **扫描判据**问「这个文件是不是新出现的」→ 用 ctime 兜底，
+            因为保留旧 mtime 的硬链接会让它永远落在游标之前（那正是
+            v0.5.10 修掉的整季 14 集漏扫）。
+          · **冷却基准**问「它的内容是不是写完了」→ 只能看 mtime。
+            ctime 在这里是**错的**：它反映"元数据何时被改"，一个 09:25
+            写完的文件在 09:56 被建立硬链接时 ctime 会刷新成 09:56，
+            用它算冷却会让已经完整的文件白等几小时，且与"等文件写完"
+            这个原始职责无关。
+
+        一句话：**ctime 回答"何时出现"，mtime 回答"何时写完"。**
+        用错哪一个都会产生一类静默错误。
+
+        :param from_scan: 候选是否由**源端扫描**发现。它只影响下面这一个分支 ——
+            `getmtime` 抛错（NFS/CD2 抖动、权限）时的兜底方向：
+
+              · **源端扫描**（from_scan=True）：候选是"`_ingest_stamp` 落在窗口内"
+                筛出来的，正常不会 stat 失败。真失败说明这个文件此刻读不到元数据
+                —— 当作"很久以前"立即就绪，让它在下一轮被重试，而不是白等一个
+                冷却期。
+              · **Webhook**（from_scan=False）：发送端主动点名了它，与 mtime 无关。
+                取"发现时刻"按普通冷却排队 —— 这是保守方向（晚传不丢数据）。
+        """
+        try:
+            mtime = os.path.getmtime(file_path)
+        except OSError:
+            return (discovered_ts - 10 ** 7) if from_scan else discovered_ts
+        return min(discovered_ts, mtime)
+

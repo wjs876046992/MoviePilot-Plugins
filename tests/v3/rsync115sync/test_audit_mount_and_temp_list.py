@@ -18,6 +18,8 @@ import pytest
 PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugins.v3" / "rsync115sync"
 INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
 RUNNER_SRC = (PLUGIN_DIR / "sync" / "runner.py").read_text(encoding="utf-8")
+# 阶段4后 `_execute_sync` 位于 sync/executor.py
+EXECUTOR_SRC = (PLUGIN_DIR / "sync" / "executor.py").read_text(encoding="utf-8")
 
 
 def _load_store_module():
@@ -28,14 +30,14 @@ def _load_store_module():
 
 
 def _extract_not_audit_block() -> str:
-    i = INIT_SRC.index("if not audit_valid:")
-    j = INIT_SRC.index("\n                    continue", i)
-    return INIT_SRC[i:j]
+    i = EXECUTOR_SRC.index("if not audit_valid:")
+    j = EXECUTOR_SRC.index("\n                    continue", i)
+    return EXECUTOR_SRC[i:j]
 
 
 def test_backfill_unsettled_does_not_mark_backfill_done():
     import ast
-    tree = ast.parse(INIT_SRC)
+    tree = ast.parse(EXECUTOR_SRC)
     found = False
     for node in ast.walk(tree):
         if not isinstance(node, ast.If):
