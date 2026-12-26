@@ -17,6 +17,7 @@ import pytest
 
 PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugins.v3" / "rsync115sync"
 INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+RUNNER_SRC = (PLUGIN_DIR / "sync" / "runner.py").read_text(encoding="utf-8")
 
 
 def _load_store_module():
@@ -53,11 +54,12 @@ def test_backfill_unsettled_does_not_mark_backfill_done():
 
 
 def test_temp_list_file_uses_mkstemp_not_predictable_path():
-    assert "tempfile.mkstemp(" in INIT_SRC
-    assert '"/tmp/rsync_files_' not in INIT_SRC, "仍存在可预测的 /tmp 固定清单路径"
-    i = INIT_SRC.index("fd, temp_list_file = tempfile.mkstemp(")
-    seg = INIT_SRC[i:i + 650]
-    assert "os.fdopen(fd" in seg and "os.remove(temp_list_file)" in seg
+    # 阶段1重构后，清单生命周期收进 sync/runner.py 的 RsyncRunner
+    assert "tempfile.mkstemp(" in RUNNER_SRC
+    assert '"/tmp/rsync_files_' not in RUNNER_SRC, "仍存在可预测的 /tmp 固定清单路径"
+    i = RUNNER_SRC.index("fd, list_file = tempfile.mkstemp(")
+    seg = RUNNER_SRC[i:i + 700]
+    assert "os.fdopen(fd" in seg and "os.remove(list_file)" in seg
 
 
 def test_store_sets_wal_only_at_init_and_synchronous_normal_per_conn(tmp_path):
@@ -130,21 +132,20 @@ def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
 
 
 def test_temp_list_cleanup_has_finally_safety_net():
-    """P2-1：传输阶段异常时，_execute_sync 的 finally 必须兜底清理临时清单。"""
+    """阶段1：清单清理由 RsyncRunner.run_with_files 的 finally 兜底（含异常路径）。"""
     import ast
-    tree = ast.parse(INIT_SRC)
+    tree = ast.parse(RUNNER_SRC)
     fn = next(n for n in ast.walk(tree)
-              if isinstance(n, ast.FunctionDef) and n.name == "_execute_sync")
-    # mkstemp 成功后登记到本轮清单
-    assert "_temp_list_files.append(temp_list_file)" in INIT_SRC
-    # 存在一个 finally 块遍历 _temp_list_files 并 os.remove
+              if isinstance(n, ast.FunctionDef) and n.name == "run_with_files")
     found = False
     for node in ast.walk(fn):
         if isinstance(node, ast.Try) and node.finalbody:
             fin_src = "\n".join(ast.unparse(s) for s in node.finalbody)
-            if "_temp_list_files" in fin_src and "os.remove" in fin_src:
+            if "os.remove(list_file)" in fin_src:
                 found = True
-    assert found, "_execute_sync 的 finally 必须兜底清理 _temp_list_files（异常路径不留残留）"
+    assert found, "RsyncRunner.run_with_files 的 finally 必须清理 list_file（异常路径不留残留）"
+    # 主流程不再各自管理临时清单，避免出现第二份清理逻辑
+    assert "tempfile.mkstemp(" not in INIT_SRC
 
 
 def test_store_warn_prefers_host_logger_with_fallback():

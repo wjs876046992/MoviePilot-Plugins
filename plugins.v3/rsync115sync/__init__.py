@@ -1,7 +1,6 @@
 import os
 import re
 import shlex
-import tempfile
 import shutil
 import subprocess
 import threading
@@ -250,6 +249,8 @@ from .paths import (  # noqa: E402
 # 现在唯一的载体是宿主的平台 webhook 链路，见 DEVELOPMENT §9.18。
 from . import webhook as _wh  # noqa: E402
 from . import progress as _progress  # noqa: E402
+from .sync.runner import RsyncRunner  # noqa: E402
+from .sync import settle as _settle  # noqa: E402
 from . import store as _store_mod  # noqa: E402
 from .store import Store as _Store  # noqa: E402
 from . import health as _health  # noqa: E402
@@ -4828,9 +4829,12 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         try:
             self._retry_handoff_active = False
             self._is_running = True
-            # 本轮创建的 files-from 临时清单：逐组正常路径会即时清理（见下方），
-            # 这里登记一份，供 finally 在传输阶段异常时兜底清理，避免残留。
-            _temp_list_files: List[str] = []
+            runner = RsyncRunner(
+                rsync_timeout=self._rsync_timeout,
+                task_timeout=self._task_timeout,
+                on_segment=self._consume_rsync_segment,
+                on_process=lambda p: setattr(self, "_current_process", p),
+            )
             # v0.8.1（review R4）：「人工发起的 retry = 人工介入 = 清零预算」
             # 收口在**这一处**，而不是散在各入口。判定用 `mode == "retry"` +
             # `manual_trigger`：定时调度开的 retry 线程 manual_trigger=False，
@@ -4945,39 +4949,6 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                                    f"剩余映射留待下一轮")
                     break
 
-                # 严格按照 sync_115.sh 黄金参数构建：绝不加 --inplace / --partial / --temp-dir
-                cmd = [
-                    "rsync",
-                    "-rav",
-                    "--iconv=UTF-8,UTF-8",
-                    "--protect-args",
-                    "--no-implied-dirs",
-                    "--size-only",
-                    "--no-perms",
-                    "--no-owner",
-                    "--no-group",
-                    "--omit-dir-times",
-                    f"--timeout={self._rsync_timeout}",
-                    # 整批累计进度（不是 --progress 的每文件进度条）。
-                    # 实测：每秒一条，含累计字节 / 百分比 / 速率 / ETA，
-                    # 单文件完成时额外带 (xfr#N, to-chk=A/B)。
-                    # ⚠️ 缺了它看板在一次 28 分钟的传输里全程黑屏 ——
-                    # 这是本功能唯一的开关。
-                    "--info=progress2",
-                ]
-
-                # 仅当对端是 rsync 守护进程(rsync://)时才能使用 --contimeout，
-                # 本地路径/CD2 挂载场景下携带该参数会直接报语法错误退出码 1。
-                if "::" in dest or dest.startswith("rsync://"):
-                    cmd.append("--contimeout=30")
-
-                # 排除目录参数（所有模式共用）
-                for ex in self._exclude_patterns.splitlines():
-                    ex_clean = ex.strip()
-                    if ex_clean:
-                        cmd.append(f"--exclude={ex_clean}")
-
-                temp_list_file = None
                 pair_files = []
                 # force 预对账结果：批次上限未覆盖的问题必须原样保留在最终清单
                 force_pre_missing: List[str] = []
@@ -5135,159 +5106,26 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 logger.info(f"[Rsync115Sync] [{pair_name}] 待传输 {len(pair_files)} 个文件:")
                 for _p in pair_files:
                     logger.info(f"[Rsync115Sync] [{pair_name}]   - {_p}")
-                # 用 tempfile 原子创建唯一 0600 文件，避免 `/tmp/rsync_files_<秒>_<idx>.txt`
-                # 可预测路径在热重载瞬间与旧线程冲突、或跟随恶意软链的问题
-                fd, temp_list_file = tempfile.mkstemp(prefix="rsync115sync-", suffix=".txt")
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        for item in pair_files:
-                            f.write(f"{item}\n")
-                except Exception:
-                    try:
-                        os.remove(temp_list_file)
-                    except OSError:
-                        pass
-                    raise
-                _temp_list_files.append(temp_list_file)
-                cmd.append(f"--files-from={temp_list_file}")
-
-                cmd.extend([f"{src}/", dest])
-
-                rsync_start = time.time()
-                # 先预留本批配额并落盘：万一进程在传输中被重载，
-                # 已上传的文件数不会因为内存状态丢失而绕过限流
-                # Pre-charge the quota and persist it BEFORE launching rsync. If the
-                # plugin is reloaded mid-transfer, the committed count survives, so
-                # a restart cannot silently hand out a fresh allowance.
+                # rsync 执行已抽为 RsyncRunner（sync/runner.py）：命令构建、临时清单
+                # 生命周期、双读线程与停滞看门狗都归它，这里只做配额预扣与结果分类。
                 self._current_batch_size = len(pair_files)
                 if self._current_batch_size:
                     self._consume_upload_quota(f"（{pair_name} 预留）")
-
-                # 本组真正传输的文件数由 rsync 的 `xfr#N` 给出（见 _consume_rsync_segment），
-                # 这里先归零；组内解析时取最大值。
                 self._transferred_now = 0
                 logger.info(f"[Rsync115Sync] [{pair_name}] ▶ 启动 rsync (模式 {mode}，{len(pair_files)} 个文件)")
-                logger.debug(f"[Rsync115Sync] [{pair_name}] 完整命令: {' '.join(shlex.quote(c) for c in cmd)}")
-
-                # errors="replace"：文件名可能含非 UTF-8 字节（Windows 来源的媒体库
-                # 很常见），解码失败会抛 UnicodeDecodeError 打断整个读取线程。
-                # 宁可让日志里那一个名字显示成问号，也不能因此丢掉整股输出。
-                process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                           text=True, bufsize=1, errors="replace")
-                self._current_process = process
-
-                # ---- 边跑边读 stdout（拿实时进度），stderr 走另一个线程 ----
-                #
-                # ⚠️ **为什么不用 `communicate(timeout=...)`**：它把整股输出缓冲到
-                # 进程结束才返回 —— 一次 28 分钟的传输就是看板上 28 分钟黑屏。
-                #
-                # ⚠️ **为什么必须逐字符读，不能用 `readline()`**：实测（`cat -A`）
-                # 进度帧之间是用 **`\r`** 分隔的，整块帧只在该文件**传完时**才补一个
-                # `\n`。也就是说 `readline()` 要等整个文件传完才返回 —— 传一个
-                # 4GB 文件就是几分钟不更新，与"实时"正好相反。
-                #     f1.bin$
-                #     ^M 32,768 0%..^M 2,000,000 50%..(xfr#1, to-chk=1/2)$
-                #     f2.bin$
-                # Progress frames are \r-separated and only terminated by \n when the
-                # *file* finishes, so readline() would stall for the whole file.
-                #
-                # ⚠️ **两个管道都必须被持续消费**：写满 64KB 管道缓冲区后子进程会
-                # 阻塞在写操作上、整个传输卡死。因此 stderr 也必须有读者线程。
-                # Both pipes need a live reader or the child blocks on a full pipe.
-                stdout_lines: List[str] = []
-                stderr_chunks: List[str] = []
-                # 用单元素 list 当可变信箱：读取线程写、主线程读，靠它判"是否还在动"
-                io_clock = {"last": time.time()}
-
-                def _read_stdout() -> None:
-                    buf = ""
-                    try:
-                        while True:
-                            ch = process.stdout.read(1)
-                            if not ch:
-                                break
-                            if ch in ("\r", "\n"):
-                                if buf:
-                                    kept = self._consume_rsync_segment(buf)
-                                    if kept is not None:
-                                        stdout_lines.append(kept)
-                                buf = ""
-                                # 只有收到完整片段才算"动过"。这正是"停滞检测"
-                                # 的依据：rsync 传输中约每秒一帧，长时间没有帧
-                                # 就是真有问题（而不是"在慢慢传"）。
-                                io_clock["last"] = time.time()
-                                continue
-                            buf += ch
-                    except (ValueError, OSError):
-                        # kill 后管道关闭，读会抛 —— 与读到 EOF 同义，正常收尾
-                        pass
-                    if buf:
-                        kept = self._consume_rsync_segment(buf)
-                        if kept is not None:
-                            stdout_lines.append(kept)
-
-                def _read_stderr() -> None:
-                    try:
-                        while True:
-                            ch = process.stderr.read(1)
-                            if not ch:
-                                break
-                            stderr_chunks.append(ch)
-                    except (ValueError, OSError):
-                        pass
-
-                reader_out = threading.Thread(target=_read_stdout, daemon=True)
-                reader_err = threading.Thread(target=_read_stderr, daemon=True)
-                reader_out.start()
-                reader_err.start()
-
-                # ---- 超时语义与改动前逐字一致 ----
-                # 总时限判据仍是"从启动算起 task_timeout 秒"，与既有配置项含义完全
-                # 对应；只是改由这里自己算，因为不能再依赖 communicate() 的 timeout。
-                hard_deadline = time.time() + self._task_timeout
-                # 停滞看门狗是**兜底**，因此刻意比 rsync 自己的 `--timeout` 更宽：
-                # rsync 的 I/O 超时会先触发（它能给出正经的退出码与错误信息），
-                # 我们这条只在"rsync 活着但彻底不出声"时才动手，避免抢先生效
-                # 而把一个本可恢复的传输杀掉。
-                # Deliberately looser than rsync's own --timeout so rsync gets to
-                # report first; this only catches "alive but completely silent".
-                stall_limit = self._rsync_timeout + 60
-                timed_out_hard = timed_out_stall = False
-                while True:
-                    if process.poll() is not None:
-                        break
-                    now = time.time()
-                    if now >= hard_deadline:
-                        timed_out_hard = True
-                        break
-                    if now - io_clock["last"] >= stall_limit:
-                        timed_out_stall = True
-                        break
-                    time.sleep(0.5)
-
-                if timed_out_hard or timed_out_stall:
-                    if timed_out_hard:
-                        logger.error(f"[Rsync115Sync] [{pair_name}] ❌ 传输超时"
-                                     f"（超过 {self._task_timeout} 秒）强制 Kill！")
-                    else:
-                        logger.error(f"[Rsync115Sync] [{pair_name}] ❌ 传输停滞"
-                                     f"（超过 {stall_limit} 秒无任何输出）强制 Kill！")
-                    process.kill()
-                    try:
-                        process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        pass
-
-                reader_out.join(timeout=10)
-                reader_err.join(timeout=10)
-                stdout = "\n".join(stdout_lines)
-                stderr = "".join(stderr_chunks)
-                if timed_out_hard or timed_out_stall:
-                    exit_code = -9
+                excludes = [ex.strip() for ex in self._exclude_patterns.splitlines() if ex.strip()]
+                result = runner.run_with_files(src=src, dest=dest, rel_files=pair_files, excludes=excludes)
+                logger.debug(f"[Rsync115Sync] [{pair_name}] 完整命令: {' '.join(shlex.quote(c) for c in result.cmd)}")
+                stdout = "\n".join(result.stdout_lines)
+                stderr = result.stderr
+                if result.timed_out_hard:
+                    logger.error(f"[Rsync115Sync] [{pair_name}] ❌ 传输超时（超过 {self._task_timeout} 秒）强制 Kill！")
+                if result.timed_out_stall:
+                    logger.error(f"[Rsync115Sync] [{pair_name}] ❌ 传输停滞（超过 {runner.stall_limit} 秒无任何输出）强制 Kill！")
+                exit_code = result.exit_code
+                rsync_cost = result.cost_secs
+                if result.timed_out:
                     has_error = True
-                else:
-                    exit_code = process.returncode
-                rsync_cost = int(time.time() - rsync_start)
                 # 记录 rsync 关键输出，便于排查传输失败原因
                 if exit_code == 0:
                     # ⚠️ 进度帧**不在** stdout 里（读取线程已把它们全部消化掉了）：
@@ -5323,11 +5161,6 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                     for ln in warn_tail:
                         logger.error(f"[Rsync115Sync] [{pair_name}]   ✗ {ln}")
 
-                if temp_list_file and os.path.exists(temp_list_file):
-                    try:
-                        os.remove(temp_list_file)
-                    except Exception:
-                        pass
 
                 # 注：这里原有一段「补齐清单出账」（把本批确实交给 rsync 的条目从
                 # `_missed_queue` 移出）。该队列已随冷却判据统一而删除 —— 现在冷却
@@ -5467,13 +5300,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 # 会比实际少一条 —— 看板进度与真实工作量脱节。
                 # Back-fill: drain entries once attempted, except CD2-held ones.
                 if mode == "backfill":
-                    for rel_p in pair_files:
-                        k = f"{pair_name}:{rel_p}"
-                        if k in self._backfill_done_keys:
-                            continue
-                        if k in cd2_blocked_keys:
-                            continue
-                        self._backfill_done_keys.add(k)
+                    self._backfill_done_keys |= _settle.compute_backfill_done(
+                        pair_name=pair_name, pair_files=pair_files,
+                        done_keys=self._backfill_done_keys, cd2_blocked_keys=cd2_blocked_keys)
 
             self.save_data("pending_queue", self._pending_queue)
 
@@ -5499,26 +5328,17 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # 已在本组内（出队/结算前）逐组累加进 `round_cd2_blocked`；
             # 这里再兜一次是为了覆盖 force 的预对账条目（它不在 pair_files 里）。
             # CD2 未启用或查询失败时集合为空，**什么都不改变**（三态语义）。
-            for k in dict.fromkeys(list(total_missing) + list(total_corrupt)):
-                if k in unsettled_keys or k in round_cd2_blocked:
-                    continue      # 未结算（挂载不可用）或仍在 CD2 上传 —— 不写失败
-                if self._is_ignored(k):
-                    continue
-                reason = (_store_mod.FAIL_MISSING
-                          if k in set(total_missing) else _store_mod.FAIL_CORRUPT)
-                round_failed[k] = reason
+            round_failed = _settle.merge_round_failed(
+                total_missing, total_corrupt,
+                unsettled_keys=unsettled_keys, cd2_blocked_keys=round_cd2_blocked,
+                is_ignored=self._is_ignored)
 
             now_fail_ts = time.time()
 
             def _was_audited(k: str) -> bool:
                 """这个 key 本轮的对账结果是否权威（而不是「没看到」）。"""
-                if k in audited_keys:
-                    return True
-                if mode == "force":
-                    # force 的预对账覆盖整棵树，attempted_keys 只含问题文件
-                    pair_of = str(k).partition(":")[0]
-                    return pair_of in audited_pairs
-                return False
+                return _settle.was_audited(
+                    k, audited_keys=audited_keys, audited_pairs=audited_pairs, mode=mode)
 
             # 本轮核对过、且已不在失败集合里的 → 移出 failed。
             # ⚠️ 不能只 `forget_key`：force / backfill 的成功路径**不会**再写一次
@@ -5569,19 +5389,18 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                 # 静默攒出几十次计数，用户一开开关立刻"达上限"—— 宣称
                 # "连续失败 3 次"而实际是 11 次，通知本身就是假的。
                 prev_count = int(prev.get("count", 0)) if isinstance(prev, dict) else 0
-                if (mode == "retry" and not is_new
-                        and self._auto_retry_enabled):
-                    new_count = prev_count + 1
-                else:
-                    new_count = prev_count
+                new_count = _settle.next_retry_count(
+                    mode=mode, is_new=is_new, prev_count=prev_count,
+                    auto_retry_enabled=self._auto_retry_enabled)
                 self._mark_failed(k, reason, ts, count=new_count)
                 # 达上限判定：仅当开关开启、且是从「未达上限」跨到「达上限」。
                 # 用 exhausted_at 承载「已停止」这个事实（NULL=未达），
                 # 判定条件是「新计数达到上限」而非「计数 >= 上限」——
                 # 用户之后把上限改大，已判定的文件不会被追溯推翻。
-                if (mode == "retry" and self._auto_retry_enabled
-                        and new_count >= self._auto_retry_limit
-                        and not (isinstance(prev, dict) and prev.get("exhausted_at"))):
+                if _settle.should_mark_exhausted(
+                        mode=mode, auto_retry_enabled=self._auto_retry_enabled,
+                        new_count=new_count, limit=self._auto_retry_limit,
+                        prev_exhausted_at=(prev or {}).get("exhausted_at") if isinstance(prev, dict) else None):
                     # 只收集，不在此处落盘 —— exhausted_at 的写入延迟到本轮
                     # 结尾与告警一起做（review R6：标记与通知之间隔了太多
                     # 可抛异常的步骤，写早了会把 NULL→非NULL 的转变「烧掉」，
@@ -5743,14 +5562,6 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # 进度是"正在跑"的观测：任务结束就该消失。留着它会让看板在空闲时
             # 显示上一轮的百分比，而那是个已经结束的进程的数字。
             self._progress_snapshot_clear()
-            # 兜底清理本轮登记的临时清单：正常路径已逐组删除，这里只兜住
-            # 传输阶段抛异常、跳过逐组清理的那一份（重复删除有 exists 守卫）。
-            for _tf in _temp_list_files:
-                try:
-                    if _tf and os.path.exists(_tf):
-                        os.remove(_tf)
-                except OSError:
-                    pass
             self._lock.release()
 
     def _audit_files_integrity(self, source_dir: str, target_dir: str, pair_name: str,
@@ -5835,36 +5646,3 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                     corrupt.append(key)
 
         return missing, corrupt
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
