@@ -4828,6 +4828,9 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
         try:
             self._retry_handoff_active = False
             self._is_running = True
+            # 本轮创建的 files-from 临时清单：逐组正常路径会即时清理（见下方），
+            # 这里登记一份，供 finally 在传输阶段异常时兜底清理，避免残留。
+            _temp_list_files: List[str] = []
             # v0.8.1（review R4）：「人工发起的 retry = 人工介入 = 清零预算」
             # 收口在**这一处**，而不是散在各入口。判定用 `mode == "retry"` +
             # `manual_trigger`：定时调度开的 retry 线程 manual_trigger=False，
@@ -5145,6 +5148,7 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
                     except OSError:
                         pass
                     raise
+                _temp_list_files.append(temp_list_file)
                 cmd.append(f"--files-from={temp_list_file}")
 
                 cmd.extend([f"{src}/", dest])
@@ -5739,6 +5743,14 @@ class Rsync115Sync(StrmOpsMixin, SyncOpsMixin, CommandsMixin, Cd2OpsMixin, _Plug
             # 进度是"正在跑"的观测：任务结束就该消失。留着它会让看板在空闲时
             # 显示上一轮的百分比，而那是个已经结束的进程的数字。
             self._progress_snapshot_clear()
+            # 兜底清理本轮登记的临时清单：正常路径已逐组删除，这里只兜住
+            # 传输阶段抛异常、跳过逐组清理的那一份（重复删除有 exists 守卫）。
+            for _tf in _temp_list_files:
+                try:
+                    if _tf and os.path.exists(_tf):
+                        os.remove(_tf)
+                except OSError:
+                    pass
             self._lock.release()
 
     def _audit_files_integrity(self, source_dir: str, target_dir: str, pair_name: str,

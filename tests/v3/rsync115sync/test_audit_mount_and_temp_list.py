@@ -127,3 +127,36 @@ def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
         assert "database is locked" in warns[0].getMessage()
     finally:
         s._connect = orig_connect
+
+
+def test_temp_list_cleanup_has_finally_safety_net():
+    """P2-1：传输阶段异常时，_execute_sync 的 finally 必须兜底清理临时清单。"""
+    import ast
+    tree = ast.parse(INIT_SRC)
+    fn = next(n for n in ast.walk(tree)
+              if isinstance(n, ast.FunctionDef) and n.name == "_execute_sync")
+    # mkstemp 成功后登记到本轮清单
+    assert "_temp_list_files.append(temp_list_file)" in INIT_SRC
+    # 存在一个 finally 块遍历 _temp_list_files 并 os.remove
+    found = False
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Try) and node.finalbody:
+            fin_src = "\n".join(ast.unparse(s) for s in node.finalbody)
+            if "_temp_list_files" in fin_src and "os.remove" in fin_src:
+                found = True
+    assert found, "_execute_sync 的 finally 必须兜底清理 _temp_list_files（异常路径不留残留）"
+
+
+def test_store_warn_prefers_host_logger_with_fallback():
+    """P2-2：写失败告警懒解析宿主 logger，缺失时退回标准库（保持无后端可测）。"""
+    import ast
+    src = (PLUGIN_DIR / "store.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn = next(n for n in ast.walk(tree)
+              if isinstance(n, ast.FunctionDef) and n.name == "_warn_write_failed")
+    body = ast.unparse(fn)
+    assert "from app.sdk.logging import logger" in body, "应优先尝试宿主 logger"
+    assert "logging.getLogger('rsync115sync.store')" in body, "宿主缺失时须退回标准库 logger"
+    # 模块导入期不得依赖宿主（否则无后端独立加载会失败）
+    top_imports = [ast.unparse(n) for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    assert not any("app." in t for t in top_imports), "store.py 导入期不应依赖宿主 app.*"

@@ -193,14 +193,22 @@ class Store:
             return False
 
     def _warn_write_failed(self, kind: str, exc: Exception) -> None:
-        """写失败节流告警：台账写失败不该打断同步，但也不能在日志里完全隐形。"""
+        """写失败节流告警：台账写失败不该打断同步，但也不能在日志里完全隐形。
+
+        优先走宿主 logger（进入插件日志体系）；本模块刻意不在导入期依赖宿主，
+        以便无后端环境独立加载测试，故宿主 logger 在调用时懒解析，缺失则退回
+        标准库 logger（仍会向 root 传播）。
+        """
         now = time.time()
         last = getattr(self, "_last_write_warn_ts", 0.0)
         if now - last >= 300:
             self._last_write_warn_ts = now
-            logging.getLogger("rsync115sync.store").warning(
-                f"[Rsync115Sync] ⚠ 台账 {kind} 写库失败（5 分钟内只告警一次）：{exc}"
-            )
+            msg = f"[Rsync115Sync] ⚠ 台账 {kind} 写库失败（5 分钟内只告警一次）：{exc}"
+            try:
+                from app.sdk.logging import logger as _host_logger
+                _host_logger.warning(msg)
+            except Exception:
+                logging.getLogger("rsync115sync.store").warning(msg)
 
     def _write_count(self, sql: str, params: Iterable[Any] = ()) -> int:
         """
