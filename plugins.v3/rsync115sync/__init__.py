@@ -295,7 +295,7 @@ from .progress_ops import ProgressMixin  # noqa: E402
 from .sync.executor import SyncExecutorMixin  # noqa: E402
 
 
-class Rsync115Sync(LifecycleMixin, IngestMixin, StatusApiMixin, ItemsApiMixin, ConfigApiMixin, HealthApiMixin, CleanupApiMixin, StrmOpsMixin, SyncOpsMixin, CommandsMixin, NotifyMixin, RatelimitMixin, ProgressMixin, SyncExecutorMixin, Cd2OpsMixin, _PluginBase):
+class Rsync115Sync(LifecycleMixin, IngestMixin, StatusApiMixin, ItemsApiMixin, ConfigMixin, ConfigApiMixin, HealthApiMixin, CleanupApiMixin, LedgerBindMixin, StrmOpsMixin, SyncOpsMixin, CommandsMixin, NotifyMixin, RatelimitMixin, ProgressMixin, SyncExecutorMixin, Cd2OpsMixin, _PluginBase):
 
     # ⚠️ 以下三个宿主事件处理器必须留在 Rsync115Sync 自己的类体里，不能挪进任何 Mixin：
     # 宿主按 owner_class.__name__ 查插件实例，Mixin 声明会被静默跳过（见本类体后文说明）。
