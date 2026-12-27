@@ -39,20 +39,77 @@ def _load_module(name, filename):
 store_mod = _load_module("_rsync115sync_store_test", "store.py")
 health = _load_module("_rsync115sync_health_api_test", "health.py")
 
-INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+def _all_src():
+    # 阶段4拆分后方法分布在各模块，拼全部插件源供静态断言使用
+    parts = []
+    for py in sorted(PLUGIN_DIR.glob("*.py")):
+        parts.append(py.read_text(encoding="utf-8"))
+    for sub in PLUGIN_DIR.iterdir():
+        if sub.is_dir():
+            for py in sorted(sub.glob("*.py")):
+                parts.append(py.read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
+INIT_SRC = _all_src()
 INIT_TREE = ast.parse(INIT_SRC)
 INIT_CLASS = next(n for n in INIT_TREE.body if isinstance(n, ast.ClassDef))
 
 
 def _method(name):
-    for m in INIT_CLASS.body:
-        if isinstance(m, ast.FunctionDef) and m.name == name:
-            return m
+    # 阶段4拆分后方法分布在各 Mixin 模块，跨全部插件模块查找（只取类体内方法）
+    for py in list(PLUGIN_DIR.glob("*.py")):
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ClassDef):
+                for m in n.body:
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == name:
+                        return m
+    for sub in PLUGIN_DIR.iterdir():
+        if sub.is_dir():
+            for py in sub.glob("*.py"):
+                try:
+                    tree = ast.parse(py.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                for n in ast.walk(tree):
+                    if isinstance(n, ast.ClassDef):
+                        for m in n.body:
+                            if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == name:
+                                return m
     raise AssertionError(f"缺少方法 {name}")
 
 
 def _method_src(name):
     return ast.unparse(_method(name))
+
+
+def _method_raw(name):
+    # 返回**带注释**的原始源码切片（ast.unparse 会丢注释，本契约需要注释）。
+    for py in list(PLUGIN_DIR.glob("*.py")):
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
+                lines = py.read_text(encoding="utf-8").splitlines()
+                return "\n".join(lines[n.lineno - 1:n.end_lineno])
+    for sub in PLUGIN_DIR.iterdir():
+        if sub.is_dir():
+            for py in sub.glob("*.py"):
+                try:
+                    tree = ast.parse(py.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                for n in ast.walk(tree):
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
+                        lines = py.read_text(encoding="utf-8").splitlines()
+                        return "\n".join(lines[n.lineno - 1:n.end_lineno])
+    raise AssertionError(f"缺少方法 {name}")
 
 
 def _registered_endpoints():
@@ -437,6 +494,5 @@ def test_event_prune_stamp_persisted_only_after_prune_runs():
 def test_get_api_keeps_single_helper_mention():
     # 注释会被 ast.unparse 丢弃，这里用原始源码切片核对（与
     # test_helper_dependency_boundary 同一契约）。
-    start = INIT_SRC.index("    def get_api(self)")
-    end = INIT_SRC.index("    # ================= Webhook 入库运行态", start)
-    assert INIT_SRC[start:end].count("P115StrmHelper") == 1
+    src = _method_raw("get_api")
+    assert src.count("P115StrmHelper") == 1

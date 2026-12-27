@@ -123,10 +123,12 @@ def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
 
     s._connect = _boom
     try:
-        with caplog.at_level(logging.WARNING, logger="rsync115sync.store"):
+        # P2-2 后告警优先走宿主 logger，缺失退回标准库 logger；
+        # 用 root 级捕获，两者都能命中（均传播到 root）
+        with caplog.at_level(logging.WARNING):
             assert s._write("UPDATE meta SET v='1' WHERE k='x'") is False
             assert s._write("UPDATE meta SET v='2' WHERE k='x'") is False  # 5 分钟窗口内第二次不重复告警
-        warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+        warns = [r for r in caplog.records if r.levelno == logging.WARNING and "台账" in r.getMessage()]
         assert len(warns) == 1
         assert "database is locked" in warns[0].getMessage()
     finally:
