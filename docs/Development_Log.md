@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-29（上游同步合并、brushflow v6.5.1 发版与 NAS 部署流程定稿）
 - 2026-12-26（Rsync115Sync v1.1.4 正式发布）
 
   - 把 1.1.3 之后的全部 alpha 改动（映射场景预设减负、六组折叠详细设置与一句话参数说明、只读健康自检与保存预检、看板五段流转/异常汇总/最近动态、补传按钮 POST 修复、事件表有界保留）连同代码评审修复（health_check 的 CD2 地址主机白名单防 SSRF、空 dest 严重判定不再依赖 CD2 连通、/events 降级标记、探测池卡死防护、保存复用预检结果、事件批量写入）合并发布为 **v1.1.4**。
@@ -37,6 +38,30 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-29（上游同步合并、brushflow v6.5.1 发版与 NAS 部署流程定稿）
+
+**涉及插件：** BrushFlow（v6.5.1）、UpdateWeChatIp（v2.0.4）、EpisodeFill（v1.5.0）
+
+### 上游合并与 brushflow 单独发版
+
+- 上游 `upstream/main` 27 个提交合入 `main`（合并提交 `09d1f7d9`），brushflow 冲突按语义解决：fork 独有功能（Auto TMM、复活区定制来源、按下载器限额等）与上游新特性（严格准入、考核保护、容量预演）双方保留，`package.v3.json` 按结构合并（取高版本 6.5.0）。
+- 合并带入了上游 v6.1.9-12 四个新特性但版本仍是 6.5.0；因市场更新检查是 `installed_version < index_version`，不 bump 市场永远不提示更新，故单独发 **v6.5.1**（五处版本字段：类 `plugin_version`、插件 `package.json`、索引 `version` + `history` 头部条目；brushflow 前端无版本 chip，无需重建 dist）。
+
+### NAS 部署与插件更新规范（宿主 v3 实测定稿）
+
+宿主运行时目录是 `/app/app/plugins`（容器镜像层）；`/config/local_plugins` 是 git clone，充当本地插件来源。是否走「git pull」取决于插件 installed 记录的来源绑定：
+
+- **绑定 local:// 来源的插件**（如 BrushFlow、AutoSignIn 等从本地 clone 安装的）：`git pull` 后 `touch plugins.v3/<id>/__init__.py` 触发监听器 → `LocalPluginSyncService` 把 clone 同步进 `/app/app/plugins` → 热重载生效。验证：日志出现「已同步本地插件 X」与「加载插件：X 版本：y」。touch 后若热重载未生效再 `docker restart mp3`。
+- **绑定市场仓库的插件**（installed 记录 repo_url 为 GitHub 地址）：git pull 与 touch 都无效（日志「本地插件 X 尚未安装，跳过自动同步和热重载」），只能走市场 UI 更新。启动同步只补缺失插件，版本差异由用户点击更新触发。
+- **禁止手动替换 `/app/app/plugins` 副本**：实测会破坏模块加载（「加载器未返回匹配的插件类」），且容器重建即丢失。2026-12-29 曾误用手动替换 UpdateWeChatIp/EpisodeFill，已回滚。
+- git pull 需代理（`-c http.proxy=...`），docker 命令需 sudo，SSH 用别名直连会因密钥指定失败。
+
+### 遗留
+
+- NAS 上 UpdateWeChatIp（2.0.3）与 EpisodeFill（1.2.0）为市场安装副本，release 已发布（v2.0.4 / v1.5.0），需市场 UI 各点一次更新。
 
 ---
 
