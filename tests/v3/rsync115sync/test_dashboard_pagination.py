@@ -160,7 +160,9 @@ def test_paginate_clamps_page_when_list_shrinks():
 
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    py = open(os.path.join(root, "plugins.v3", "rsync115sync", "__init__.py"),
+    # 阶段 3 拆分后分页实现在 dashboard/items_api.py
+    py = open(os.path.join(root, "plugins.v3", "rsync115sync",
+                           "dashboard", "items_api.py"),
               encoding="utf-8").read()
     assert "pnum = min(pnum, pages)" in py, (
         "后端分页缺少越界页码纠偏 —— 条目变少后用户会停在空白页"
@@ -277,7 +279,8 @@ def test_ingest_gate_still_logs_the_first_drop():
     import os
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    py = open(os.path.join(root, "plugins.v3", "rsync115sync", "__init__.py"),
+    # 阶段 2 拆分后入库闸门在 ingest.py
+    py = open(os.path.join(root, "plugins.v3", "rsync115sync", "ingest.py"),
               encoding="utf-8").read()
     assert "扩展名未纳入同步白名单，跳过" in py, "闸门的 info 日志被一起删了"
 

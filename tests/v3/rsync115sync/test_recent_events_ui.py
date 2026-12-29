@@ -40,11 +40,18 @@ def _extract_function(src, name):
     raise AssertionError(f"函数 {name} 括号不闭合")
 
 
-def test_page_calls_events_endpoint_with_limit_and_before_id():
+def test_page_calls_events_endpoint_with_limit_20_only():
     body = _extract_function(PAGE, "fetchRecentEvents")
     assert "plugin/Rsync115Sync/events?limit=20" in body
-    assert "before_id=" in body
+    assert "before_id" not in body
     assert "props.api.get(" in body
+
+
+def test_recent_events_default_collapsed_and_no_history_paging():
+    assert "recentEventsExpanded = ref(false)" in PAGE
+    assert "加载更多" not in PAGE
+    assert "loadMoreRecentEvents" not in PAGE
+    assert "recentEventsHasMore" not in PAGE
 
 
 def test_recent_events_does_not_participate_in_status_polling():
@@ -60,31 +67,27 @@ def test_action_labels_cover_known_actions_statically():
     for action in ("enqueue", "arm_watch", "suspect", "fail", "dequeue", "done", "cleaned", "ignore"):
         assert f"{action}:" in block, f"缺少动作标签 {action}"
     assert "function eventActionLabel" in PAGE
-    assert "mergeRecentEvents" in PAGE
 
 
 def test_recent_events_markup_is_readonly_and_wraps_long_keys():
     card = PAGE[PAGE.index("最近动态"):PAGE.index("</v-card>", PAGE.index("最近动态"))]
     assert "wrap-anywhere" in card
-    # 只读：行内没有操作按钮（收起/刷新/加载更多在卡片级，不含逐条操作）
-    row = card[card.index("v-for=\"ev in recentEvents\""):card.index("加载更多")]
+    # 只读：行内没有操作按钮（收起/刷新在卡片级，不含逐条操作）
+    row = card[card.index("v-for=\"ev in recentEvents\""):]
     assert "<v-btn" not in row
     assert "v-for=\"ev in recentEvents\"" in card
 
 
 @pytest.mark.skipif(not NODE, reason="本机无 node，跳过纯 JS 函数执行断言")
-def test_action_label_and_merge_functions_execute_in_node():
+def test_action_label_functions_execute_in_node():
     labels_src = PAGE[PAGE.index("const EVENT_ACTION_LABELS"):PAGE.index("function eventTimeLabel")]
-    merge_src = _extract_function(PAGE, "mergeRecentEvents")
-    script = labels_src + "\n" + merge_src + """
+    script = labels_src + """
 const assertFn = (cond, msg) => { if (!cond) throw new Error(msg); };
 for (const a of ['enqueue','arm_watch','suspect','fail','done','cleaned','ignore']) {
   assertFn(eventActionLabel(a, '').length > 0, 'empty label for ' + a);
 }
 assertFn(eventActionLabel('dequeue', 'candidate') === '离开冷却队列', 'dequeue label');
 assertFn(eventActionLabel('unknown_action', '').includes('unknown_action'), 'fallback label');
-const merged = mergeRecentEvents([{id: 2}, {id: 1}], [{id: 3}, {id: 2}]);
-assertFn(JSON.stringify(merged.map(e => e.id)) === '[2,1,3]', 'merge order/dedupe');
 console.log('OK');
 """
     proc = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)

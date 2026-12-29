@@ -43,16 +43,19 @@ def _read(name):
         return fh.read()
 
 
-def _func_src(filename, funcname):
-    """
-    取某个函数的**代码**（剥掉 docstring 与注释）；找不到就失败，避免哨兵静默通过。
+def _package_source():
+    """插件包内全部 .py 源码拼接（拆分后方法分布在兄弟模块与子包）。"""
+    parts = []
+    for root, _dirs, files in os.walk(_PLUGIN_DIR):
+        for fn in sorted(files):
+            if fn.endswith(".py"):
+                with open(os.path.join(root, fn), encoding="utf-8") as fh:
+                    parts.append(fh.read())
+    return "\n".join(parts)
 
-    ⚠️ 必须剥掉文档与注释：本仓踩过同型的坑（从构建 CSS 里抓 scoped 哈希时
-    正则先命中了注释文本）。这里的 docstring 与注释**刻意解释了旧写法为什么错**，
-    因此里面就写着 `SELECT * FROM files ORDER BY updated_at`、`pop` 这些词 ——
-    拿原始源码做 "not in" 断言会被自己的说明文字判成违规。
-    """
-    src = _read(filename)
+
+def _extract_func(src, funcname):
+    """从源码中抽出指定函数的代码体（剥掉 docstring 与注释）；找不到返回 None。"""
     tree = ast.parse(src)
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == funcname:
@@ -60,11 +63,41 @@ def _func_src(filename, funcname):
             if (body and isinstance(body[0], ast.Expr)
                     and isinstance(body[0].value, ast.Constant)
                     and isinstance(body[0].value.value, str)):
-                body = body[1:]                      # 去掉 docstring
+                body = body[1:]
             assert body, f"{funcname} 函数体为空"
-            # unparse 只输出代码，注释自然消失
             return "\n".join(ast.unparse(stmt) for stmt in body)
-    pytest.fail(f"{filename} 里找不到 {funcname} —— 哨兵失效，请同步更新用例")
+    return None
+
+
+def _func_src(filename, funcname):
+    """
+    取某个函数的**代码**（剥掉 docstring 与注释）；找不到就失败，避免哨兵静默通过。
+
+    阶段 4 拆分后方法分布在 Mixin 兄弟模块与 `sync/`、`dashboard/` 子包，因此
+    先在指定文件里找，未命中再扫全部插件模块。
+
+    ⚠️ 必须剥掉文档与注释：本仓踩过同型的坑（从构建 CSS 里抓 scoped 哈希时
+    正则先命中了注释文本）。这里的 docstring 与注释**刻意解释了旧写法为什么错**，
+    因此里面就写着 `SELECT * FROM files ORDER BY updated_at`、`pop` 这些词 ——
+    拿原始源码做 "not in" 断言会被自己的说明文字判成违规。
+    """
+    preferred = os.path.join(_PLUGIN_DIR, filename)
+    if os.path.isfile(preferred):
+        body = _extract_func(_read(filename), funcname)
+        if body is not None:
+            return body
+    for root, _dirs, files in os.walk(_PLUGIN_DIR):
+        for fn in sorted(files):
+            if not fn.endswith(".py"):
+                continue
+            path = os.path.join(root, fn)
+            if os.path.abspath(path) == os.path.abspath(preferred):
+                continue
+            with open(path, encoding="utf-8") as fh:
+                body = _extract_func(fh.read(), funcname)
+            if body is not None:
+                return body
+    pytest.fail(f"插件源码里找不到 {funcname}（已搜索全部模块）—— 哨兵失效，请同步更新用例")
 
 
 @pytest.fixture()
@@ -439,15 +472,16 @@ def test_retry_candidates_are_filtered_to_unexhausted():
 
 def test_retry_count_only_bumps_on_retry_rounds():
     """计数只在 retry 模式发生：ready/force 的失败重写不消耗预算。"""
-    body = _func_src("__init__.py", "_execute_sync")
-    # ast.unparse 归一化引号为单引号、且给 not 加括号
+    # 阶段 1 起重试计数判定抽到 sync/settle.py 的纯函数 next_retry_count
+    body = _func_src("sync/settle.py", "next_retry_count")
+    # ast.unparse 归一化引号为单引号、并给 not 加括号
     assert "mode == 'retry' and (not is_new)" in body
 
 
 def test_manual_retry_resets_the_budget():
     """手动重试的预算清零收口在 _execute_sync（review R4），而非散在各入口。"""
-    assert "def _reset_retry_budget" in _read("__init__.py")
-    assert "def _reset_all_retry_budgets" in _read("__init__.py")
+    assert "def _reset_retry_budget" in _package_source()
+    assert "def _reset_all_retry_budgets" in _package_source()
     body = _func_src("__init__.py", "_execute_sync")
     # 收口点：retry 轮 + 人工触发才清；custom_files 定向、否则整清单
     assert "mode == 'retry' and manual_trigger" in body

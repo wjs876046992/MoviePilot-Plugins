@@ -29,15 +29,47 @@ def _plugin_dir() -> Path:
 
 
 PLUGIN_DIR = _plugin_dir()
-SOURCE = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+def _all_src():
+    # 阶段4拆分后方法分布在各模块，拼全部插件源供静态断言使用
+    parts = []
+    for py in sorted(PLUGIN_DIR.glob("*.py")):
+        parts.append(py.read_text(encoding="utf-8"))
+    for sub in PLUGIN_DIR.iterdir():
+        if sub.is_dir():
+            for py in sorted(sub.glob("*.py")):
+                parts.append(py.read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
+SOURCE = _all_src()
 TREE = ast.parse(SOURCE)
 CLASS = next(n for n in TREE.body if isinstance(n, ast.ClassDef))
 
 
 def _method(name):
-    for m in CLASS.body:
-        if isinstance(m, ast.FunctionDef) and m.name == name:
-            return m
+    # 阶段4拆分后方法分布在各 Mixin 模块，跨全部插件模块查找（只取类体内方法）
+    for py in list(PLUGIN_DIR.glob("*.py")):
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ClassDef):
+                for m in n.body:
+                    if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == name:
+                        return m
+    for sub in PLUGIN_DIR.iterdir():
+        if sub.is_dir():
+            for py in sub.glob("*.py"):
+                try:
+                    tree = ast.parse(py.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                for n in ast.walk(tree):
+                    if isinstance(n, ast.ClassDef):
+                        for m in n.body:
+                            if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name == name:
+                                return m
     raise AssertionError(f"缺少方法 {name}")
 
 

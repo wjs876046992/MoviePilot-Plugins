@@ -435,7 +435,8 @@ def test_save_config_writes_token_back_into_the_persisted_dict():
     """
     import ast
 
-    src = (_plugin_dir() / "__init__.py").read_text(encoding="utf-8")
+    # 阶段 4 拆分后 _api_save_config 位于 dashboard/config_api.py
+    src = (_plugin_dir() / "dashboard" / "config_api.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
 
     save_fn = None

@@ -344,12 +344,11 @@ const healthSummary = ref(null);
 const healthChecking = ref(false);
 const healthError = ref('');
 
-// 最近动态（只读事件流水）：首屏默认展开前 20 条，不参与 5 秒轮询重置
+// 最近动态（只读事件流水）：默认收起，仅展示最近 20 条，不参与 5 秒轮询重置
 const recentEvents = ref([]);
 const recentEventsLoading = ref(false);
 const recentEventsDegraded = ref(false);
-const recentEventsExpanded = ref(true);
-const recentEventsHasMore = ref(false);
+const recentEventsExpanded = ref(false);
 
 const statusData = ref({
   is_running: false,
@@ -1504,7 +1503,7 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
   }
 }
 
-// ---- 最近动态：动作中文标签、时间格式与键集分页 ----
+// ---- 最近动态：动作中文标签、时间格式与最近 20 条拉取 ----
 const EVENT_ACTION_LABELS = {
   enqueue: '加入冷却队列',
   arm_watch: '进入 .strm 观察',
@@ -1543,31 +1542,13 @@ function eventTimeLabel(at) {
   return sameDay ? hms : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function mergeRecentEvents(existing, incoming) {
-  const seen = new Set((existing || []).map((e) => e.id));
-  const out = [...(existing || [])];
-  for (const ev of incoming || []) {
-    if (!seen.has(ev.id)) {
-      seen.add(ev.id);
-      out.push(ev);
-    }
-  }
-  return out
-}
-
-async function fetchRecentEvents(beforeId = null) {
+async function fetchRecentEvents() {
   recentEventsLoading.value = true;
   try {
-    let url = 'plugin/Rsync115Sync/events?limit=20';
-    if (beforeId !== null && beforeId !== undefined) {
-      url += `&before_id=${encodeURIComponent(beforeId)}`;
-    }
-    const res = await props.api.get(url);
+    const res = await props.api.get('plugin/Rsync115Sync/events?limit=20');
     if (res && res.success) {
       recentEventsDegraded.value = res.degraded === true;
-      const items = Array.isArray(res.items) ? res.items : [];
-      recentEvents.value = beforeId == null ? items : mergeRecentEvents(recentEvents.value, items);
-      recentEventsHasMore.value = items.length === 20;
+      recentEvents.value = Array.isArray(res.items) ? res.items : [];
     }
   } catch (e) {
     recentEventsDegraded.value = true;
@@ -1578,14 +1559,7 @@ async function fetchRecentEvents(beforeId = null) {
 
 async function refreshRecentEvents() {
   recentEvents.value = [];
-  recentEventsHasMore.value = false;
-  await fetchRecentEvents(null);
-}
-
-async function loadMoreRecentEvents() {
-  if (!recentEvents.value.length) return
-  const lastId = recentEvents.value[recentEvents.value.length - 1].id;
-  await fetchRecentEvents(lastId);
+  await fetchRecentEvents();
 }
 
 watch(currentTab, () => {
@@ -4357,7 +4331,7 @@ return (_ctx, _cache) => {
                 }, 8, ["loading"])
               ])
             ]),
-            _cache[248] || (_cache[248] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, "记录入库、确认完成与异常离开轨迹（只读）", -1)),
+            _cache[247] || (_cache[247] = _createElementVNode("div", { class: "text-caption text-medium-emphasis mb-2" }, "记录入库、确认完成与异常离开轨迹（只读）", -1)),
             (recentEventsDegraded.value)
               ? (_openBlock(), _createElementBlock("div", _hoisted_142, "台账暂不可用，事件记录无法读取（不影响文件同步）"))
               : (recentEventsExpanded.value)
@@ -4378,22 +4352,7 @@ return (_ctx, _cache) => {
                                 ? (_openBlock(), _createElementBlock("div", _hoisted_148, _toDisplayString(ev.detail), 1))
                                 : _createCommentVNode("", true)
                             ]))
-                          }), 128)),
-                          (recentEventsHasMore.value)
-                            ? (_openBlock(), _createBlock(_component_v_btn, {
-                                key: 0,
-                                size: "small",
-                                variant: "tonal",
-                                "radius-sm": "",
-                                loading: recentEventsLoading.value,
-                                onClick: loadMoreRecentEvents
-                              }, {
-                                default: _withCtx(() => [...(_cache[247] || (_cache[247] = [
-                                  _createTextVNode("加载更多", -1)
-                                ]))]),
-                                _: 1
-                              }, 8, ["loading"]))
-                            : _createCommentVNode("", true)
+                          }), 128))
                         ]))
                       : (!recentEventsLoading.value)
                         ? (_openBlock(), _createElementBlock("div", _hoisted_149, "暂无事件记录"))
@@ -4411,6 +4370,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-359aece3"]]);
+const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-a0e8a0f5"]]);
 
 export { App as default };

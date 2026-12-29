@@ -164,12 +164,12 @@ def _execute_sync_source() -> str:
     import importlib
     from pathlib import Path
     module = importlib.import_module("app.plugins.rsync115sync")
-    src = Path(module.__file__).read_text(encoding="utf-8")
+    # 阶段 4 拆分后 _execute_sync 位于 sync/executor.py 的 SyncExecutorMixin
+    src_path = Path(module.__file__).parent / "sync" / "executor.py"
+    src = src_path.read_text(encoding="utf-8")
     import ast
     tree = ast.parse(src)
-    cls = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)
-               and n.name == "Rsync115Sync")
-    fn = next(n for n in cls.body
+    fn = next(n for n in ast.walk(tree)
               if isinstance(n, ast.FunctionDef) and n.name == "_execute_sync")
     return ast.get_source_segment(src, fn) or ""
 
@@ -196,12 +196,13 @@ def test_ready_mode_selects_by_cooldown_basis():
     )
     # 出账仍必须晚于 rsync 真正执行：Popen 失败/超时的条目若提前出队，
     # 会既没传、又没进异常清单，静默丢失（这是 v0.2.1 修过的那一类）。
-    # ⚠️ v0.8.7 起出账结算收口在 `_settle_candidate_batch`（ready/retry 共用），
-    # `_execute_sync` 里的顺序断言改为「Popen → 结算调用」。
-    popen_idx = src.index("subprocess.Popen")
+    # ⚠️ v0.8.7 起出账结算收口在 `_settle_candidate_batch`（ready/retry 共用）；
+    # 阶段 1 拆分起 rsync 执行收进 sync/runner.py（RsyncRunner.run_with_files）。
+    # 顺序断言仍是「真正执行 rsync → 结算调用」。
+    run_idx = src.index("runner.run_with_files(")
     settle_idx = src.index("self._settle_candidate_batch(")
-    assert settle_idx > popen_idx, (
-        "冷却队列出账早于 rsync 执行：Popen 失败/超时的条目会既没传、又没进异常清单"
+    assert settle_idx > run_idx, (
+        "冷却队列出账早于 rsync 执行：执行失败/超时的条目会既没传、又没进异常清单"
     )
 
 

@@ -180,7 +180,8 @@ def test_ledger_overview_counts_what_the_user_asked_to_distinguish():
     判据是 `synced_at IS NOT NULL` —— 它与状态**正交**（一个文件可以既同步成功过、
     又处于待处理，那正是"传过、但这一轮没传成"），因此不能拿某个状态去代替。
     """
-    src = open(os.path.join(_PKG, "__init__.py"), encoding="utf-8").read()
+    # 阶段3后 `_ledger_overview` / `_api_get_status` 位于 dashboard/status_api.py
+    src = open(os.path.join(_PKG, "dashboard", "status_api.py"), encoding="utf-8").read()
     assert "synced_at IS NOT NULL" in src, "台账概览丢了「已成功」的判据"
     assert '"ledger": self._ledger_overview()' in src, "台账概览未接入 /status"
 

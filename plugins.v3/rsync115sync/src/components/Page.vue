@@ -1300,7 +1300,7 @@
       </v-card-text>
     </v-card>
 
-    <!-- 最近动态：只读事件流水（主键倒序，首屏默认展开前 20 条，可加载更多） -->
+    <!-- 最近动态：只读事件流水（主键倒序，默认收起，仅展示最近 20 条） -->
     <v-card class="radius-lg mt-4" variant="outlined">
       <v-card-text class="pa-3">
         <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-1">
@@ -1324,7 +1324,6 @@
               <div class="text-caption wrap-anywhere">{{ ev.key }}</div>
               <div v-if="ev.detail && ev.action !== 'dequeue'" class="text-caption text-medium-emphasis wrap-anywhere">{{ ev.detail }}</div>
             </div>
-            <v-btn v-if="recentEventsHasMore" size="small" variant="tonal" radius-sm :loading="recentEventsLoading" @click="loadMoreRecentEvents">加载更多</v-btn>
           </div>
           <div v-else-if="!recentEventsLoading" class="text-caption text-medium-emphasis">暂无事件记录</div>
         </template>
@@ -1369,12 +1368,11 @@ const healthSummary = ref(null)
 const healthChecking = ref(false)
 const healthError = ref('')
 
-// 最近动态（只读事件流水）：首屏默认展开前 20 条，不参与 5 秒轮询重置
+// 最近动态（只读事件流水）：默认收起，仅展示最近 20 条，不参与 5 秒轮询重置
 const recentEvents = ref([])
 const recentEventsLoading = ref(false)
 const recentEventsDegraded = ref(false)
-const recentEventsExpanded = ref(true)
-const recentEventsHasMore = ref(false)
+const recentEventsExpanded = ref(false)
 
 const statusData = ref({
   is_running: false,
@@ -2532,7 +2530,7 @@ async function goToPage(listKey, pageRef, targetPage, totalPages) {
   }
 }
 
-// ---- 最近动态：动作中文标签、时间格式与键集分页 ----
+// ---- 最近动态：动作中文标签、时间格式与最近 20 条拉取 ----
 const EVENT_ACTION_LABELS = {
   enqueue: '加入冷却队列',
   arm_watch: '进入 .strm 观察',
@@ -2571,31 +2569,13 @@ function eventTimeLabel(at) {
   return sameDay ? hms : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function mergeRecentEvents(existing, incoming) {
-  const seen = new Set((existing || []).map((e) => e.id))
-  const out = [...(existing || [])]
-  for (const ev of incoming || []) {
-    if (!seen.has(ev.id)) {
-      seen.add(ev.id)
-      out.push(ev)
-    }
-  }
-  return out
-}
-
-async function fetchRecentEvents(beforeId = null) {
+async function fetchRecentEvents() {
   recentEventsLoading.value = true
   try {
-    let url = 'plugin/Rsync115Sync/events?limit=20'
-    if (beforeId !== null && beforeId !== undefined) {
-      url += `&before_id=${encodeURIComponent(beforeId)}`
-    }
-    const res = await props.api.get(url)
+    const res = await props.api.get('plugin/Rsync115Sync/events?limit=20')
     if (res && res.success) {
       recentEventsDegraded.value = res.degraded === true
-      const items = Array.isArray(res.items) ? res.items : []
-      recentEvents.value = beforeId == null ? items : mergeRecentEvents(recentEvents.value, items)
-      recentEventsHasMore.value = items.length === 20
+      recentEvents.value = Array.isArray(res.items) ? res.items : []
     }
   } catch (e) {
     recentEventsDegraded.value = true
@@ -2606,14 +2586,7 @@ async function fetchRecentEvents(beforeId = null) {
 
 async function refreshRecentEvents() {
   recentEvents.value = []
-  recentEventsHasMore.value = false
-  await fetchRecentEvents(null)
-}
-
-async function loadMoreRecentEvents() {
-  if (!recentEvents.value.length) return
-  const lastId = recentEvents.value[recentEvents.value.length - 1].id
-  await fetchRecentEvents(lastId)
+  await fetchRecentEvents()
 }
 
 watch(currentTab, () => {

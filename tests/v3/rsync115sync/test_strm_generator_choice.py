@@ -176,16 +176,21 @@ def test_page_external_mode_mentions_external_tools_in_scan_result():
 # ---------------------------------------------------------------------------
 
 def test_backend_reads_generator_in_all_four_places():
-    init_src = open(_plugin_dir() / "__init__.py", encoding="utf-8").read()
-    # 默认属性
+    # 拆分后配置/生命周期/看板 API 分布在不同模块，聚合全部插件源码做静态断言
+    plugin_dir = _plugin_dir()
+    init_src = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted(plugin_dir.rglob("*.py"))
+    )
+    # 默认属性（lifecycle.py）
     assert 'self._strm_generator: str = "p115"' in init_src
-    # init_plugin 读取
+    # init_plugin 读取（lifecycle.py）
     assert 'config.get("strm_generator"' in init_src
-    # _api_get_config 返回
+    # _api_get_config 返回（dashboard/config_api.py 等）
     assert '"strm_generator": getattr(self, "_strm_generator"' in init_src
-    # _api_save_config 赋值并回写
+    # _api_save_config 赋值并回写（dashboard/config_api.py）
     assert 'config["strm_generator"] = self._strm_generator' in init_src
-    # init_plugin 关闭时结清遗留观察
+    # init_plugin 关闭时结清遗留观察（lifecycle.py）
     assert "_retire_strm_watch_if_disabled" in init_src
 
 

@@ -56,6 +56,15 @@ def _init_py() -> str:
     pytest.skip("__init__.py 未找到")
 
 
+def _ingest_py() -> str:
+    """阶段 2 拆分后源端扫描/冷却基准位于 ingest.py。"""
+    for parent in Path(__file__).resolve().parents:
+        p = parent / "plugins.v3" / "rsync115sync" / "ingest.py"
+        if p.is_file():
+            return p.read_text(encoding="utf-8")
+    pytest.skip("ingest.py 未找到")
+
+
 def _ingest_stamp():
     """
     从插件源码里取出 `_ingest_stamp` 的**实现**并返回可调用的函数。
@@ -142,7 +151,7 @@ def test_scan_loop_uses_ingest_stamp():
 
     这是**接入点**断言：函数本身正确但没被调用，等于没修。
     """
-    src = _init_py()
+    src = _ingest_py()
     # 取 _scan_source_cursor 的函数体
     m = re.search(r"def _scan_source_cursor\(self\).*?(?=\n    def )", src, re.DOTALL)
     assert m, "找不到 _scan_source_cursor"
@@ -164,7 +173,7 @@ def test_cursor_overlap_window_is_kept():
     与 `_ingest_stamp` 负责的"时间戳被保留但落地更晚"是**两件不同的事**。
     修了后者就删掉前者，会在同一秒批量落盘时重新引入永久漏扫。
     """
-    src = _init_py()
+    src = _ingest_py()
     assert "SOURCE_CURSOR_OVERLAP_SECS" in src, (
         "游标重叠窗口被删了 —— 它负责同秒批量落盘的场景，与 ctime 判据互补"
     )
@@ -183,8 +192,8 @@ def test_cooldown_basis_still_uses_mtime():
     用 ctime 算冷却会让已完整的文件因为"09:56 才建硬链接"而白等几小时，
     而且与"等文件写完"这个原始职责无关。这条断言防止"顺手统一成 ctime"。
     """
-    src = _init_py()
-    m = re.search(r"def _cooldown_basis\(self.*?(?=\n    def )", src, re.DOTALL)
+    src = _ingest_py()
+    m = re.search(r"def _cooldown_basis\(self.*?(?=\n    def |\Z)", src, re.DOTALL)
     assert m, "找不到 _cooldown_basis"
     body = m.group(0)
     assert "getmtime" in body, (
