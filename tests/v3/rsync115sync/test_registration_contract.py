@@ -54,19 +54,21 @@ def _plugin_tree() -> ast.Module:
     return ast.parse((PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8"))
 
 
+def _plugin_py_files() -> list:
+    """插件包内全部 .py 文件（含 dashboard/、sync/ 子包与顶层 Mixin）。"""
+    return sorted(PLUGIN_DIR.rglob("*.py"))
+
+
 def _package_source() -> str:
     """
-    插件包内全部 .py 源码的拼接（__init__.py + 兄弟模块）。
+    插件包内全部 .py 源码的拼接（__init__.py + 兄弟模块 + 子包）。
 
     拆分阶段 2 起，部分基类契约方法 / 事件注册位于 Mixin 兄弟模块
-    （strm_ops.py / sync_ops.py / commands.py）。注册契约关心的是
-    「注册存在于插件包内并组合到主类上」，而不是「恰好写在哪个文件」——
-    因此跨全部 .py 检查，再由运行时校验确认组合后的类真的带着它。
+    （strm_ops.py / sync_ops.py / commands.py）与子包（lifecycle.py 等）。
+    注册契约关心的是「注册存在于插件包内并组合到主类上」，而不是「恰好写在
+    哪个文件」—— 因此跨全部 .py 检查，再由运行时校验确认组合后的类真的带着它。
     """
-    parts = []
-    for f in sorted(PLUGIN_DIR.glob("*.py")):
-        parts.append(f.read_text(encoding="utf-8"))
-    return "\n\n".join(parts)
+    return "\n\n".join(f.read_text(encoding="utf-8") for f in _plugin_py_files())
 
 
 def _class_node(tree: ast.Module) -> ast.ClassDef:
@@ -75,11 +77,21 @@ def _class_node(tree: ast.Module) -> ast.ClassDef:
 
 def _all_sources() -> list:
     """插件包内全部 .py 的**相对文件名**（用于逐文件检查）。"""
-    return [f.name for f in sorted(PLUGIN_DIR.glob("*.py"))]
+    return [str(f.relative_to(PLUGIN_DIR)) for f in _plugin_py_files()]
 
 
 def _source_of(name: str) -> str:
     return (PLUGIN_DIR / name).read_text(encoding="utf-8")
+
+
+def _find_package_function(name: str):
+    """跨全部插件模块查找函数/方法定义（ast.FunctionDef），找不到返回 None。"""
+    for f in _plugin_py_files():
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == name:
+                return node
+    return None
 
 
 def _method(node: ast.ClassDef, name: str) -> ast.FunctionDef:
@@ -179,19 +191,15 @@ def test_source_scan_service_is_registered():
     webhook 也照常工作 —— 只是**新入库的文件再也不会被自动发现**，
     而且只有当用户注意到「队列很久没动静」时才会暴露。
     """
-    source = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+    source = _package_source()
 
     assert "Rsync115Sync_SourceScan" in source, "源端扫描 service 未注册"
     assert "_scan_source_cursor_safe" in source, "源端扫描的 service 入口不存在"
     # 扫描必须由**独立** service 驱动，不能还挂在同步 cron 里
     # （挂在里面会被「补传优先 return」饿死，见 _scheduled_sync 的说明）
-    tree = ast.parse(source)
-    sched = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_execute_sync":
-            sched = ast.dump(node)
+    sched = _find_package_function("_execute_sync")
     assert sched is not None, "未找到 _execute_sync"
-    assert "_scan_source_cursor()" not in sched, (
+    assert "_scan_source_cursor()" not in ast.dump(sched), (
         "_execute_sync 里又出现了源端扫描调用 —— 它必须由独立 service 驱动，"
         "否则会被补传队列饿死"
     )
@@ -286,11 +294,18 @@ def test_handler_is_not_declared_in_a_mixin():
     "init_plugin", "get_state", "get_api", "get_form", "get_page", "stop_service",
 ])
 def test_required_lifecycle_methods_present(name):
-    """宿主按名字调用这些方法；类名或方法名被改动会导致插件加载失败。"""
-    assert hasattr(_class_node(_plugin_tree()), "__dict__")
-    cls = _class_node(_plugin_tree())
-    assert any(isinstance(m, ast.FunctionDef) and m.name == name for m in cls.body), \
-        f"缺少基类契约方法 {name}"
+    """
+    宿主按名字调用这些方法；类名或方法名被改动会导致插件加载失败。
+
+    阶段 4 拆分后生命周期方法位于 LifecycleMixin（lifecycle.py），因此跨插件包
+    全部模块的类体查找（组合后的 Rsync115Sync 必须按名字提供它们）。
+    """
+    pkg_tree = ast.parse(_package_source())
+    names = set()
+    for node in ast.walk(pkg_tree):
+        if isinstance(node, ast.ClassDef):
+            names |= {m.name for m in node.body if isinstance(m, ast.FunctionDef)}
+    assert name in names, f"缺少基类契约方法 {name}"
 
 
 def test_optional_host_hooks_present():
@@ -334,14 +349,7 @@ def test_webhook_parser_is_declared_in_get_module():
     断言的是**返回值**而不是「方法名出现在源码里」—— 后者正是当初误判的原因：
     `webhook_parser` 方法确实定义在源码里，但没人调用它。
     """
-    src = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-
-    declaring: Optional[ast.FunctionDef] = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "get_module":
-            declaring = node
-            break
+    declaring: Optional[ast.FunctionDef] = _find_package_function("get_module")
     assert declaring is not None, (
         "本插件实现了 webhook_parser，必须用 get_module() 向宿主声明；"
         "缺少该方法会让认领通道整条静默失效（宿主不会报错）"

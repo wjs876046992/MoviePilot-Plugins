@@ -11,6 +11,7 @@
 import importlib.util
 import logging
 import sqlite3
+import types
 from pathlib import Path
 
 import pytest
@@ -110,8 +111,23 @@ def test_store_sets_wal_only_at_init_and_synchronous_normal_per_conn(tmp_path):
         conn2.close()
 
 
-def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
+def test_store_write_failure_emits_throttled_warning(tmp_path, caplog, monkeypatch):
     mod = _load_store_module()
+    # P2-2 后告警优先走宿主 logger（app.runtime.log.LoggerManager，不走标准库
+    # logging 传播，caplog 抓不到）；有宿主时替换成可记录的桩验证宿主通道，
+    # 无后端环境下退回标准库 logger，由 caplog 捕获。
+    host_msgs = []
+    host_patched = False
+    try:
+        import app.sdk.logging as host_logging
+        monkeypatch.setattr(
+            host_logging, "logger",
+            types.SimpleNamespace(
+                warning=lambda msg, *a, **kw: host_msgs.append(msg)),
+            raising=False)
+        host_patched = True
+    except Exception:
+        pass
     db = tmp_path / "ledger.db"
     s = mod.Store(db)
     s._last_write_warn_ts = 0.0  # 强制允许第一次告警
@@ -123,14 +139,16 @@ def test_store_write_failure_emits_throttled_warning(tmp_path, caplog):
 
     s._connect = _boom
     try:
-        # P2-2 后告警优先走宿主 logger，缺失退回标准库 logger；
-        # 用 root 级捕获，两者都能命中（均传播到 root）
         with caplog.at_level(logging.WARNING):
             assert s._write("UPDATE meta SET v='1' WHERE k='x'") is False
             assert s._write("UPDATE meta SET v='2' WHERE k='x'") is False  # 5 分钟窗口内第二次不重复告警
-        warns = [r for r in caplog.records if r.levelno == logging.WARNING and "台账" in r.getMessage()]
+        if host_patched:
+            warns = [m for m in host_msgs if "台账" in m]
+        else:
+            warns = [r.getMessage() for r in caplog.records
+                     if r.levelno == logging.WARNING and "台账" in r.getMessage()]
         assert len(warns) == 1
-        assert "database is locked" in warns[0].getMessage()
+        assert "database is locked" in warns[0]
     finally:
         s._connect = orig_connect
 

@@ -75,7 +75,7 @@ def _fixture(tmp_path):
 
 def test_settlement_consults_cd2_before_failing():
     """结算写 round_failed 前必须批量查 CD2；被挡的 key 不进失败集合。"""
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("sync/executor.py")
     assert "_cd2_hold_failed_settlement" in src, (
         "结算未接入 CD2 在传判据 —— 大文件传输中会被立即判失败")
 
@@ -89,7 +89,7 @@ def test_cd2_blocked_set_is_bound_before_its_first_use():
     第一版把它写在结算段（ready 出队分支之后），逐字命中这个坑。
     判据：函数内 `cd2_blocked_keys = ` 的赋值位置早于 `in cd2_blocked_keys`。
     """
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("sync/executor.py")
     start = src.index("def _execute_sync")
     end = src.index("\n    def ", start + 10)
     body = src[start:end]
@@ -105,7 +105,7 @@ def test_hold_does_not_turn_a_blocked_failure_into_recovery():
     ⚠️ review F2：被 CD2 hold 的条目**不是**「已恢复」——
     「恢复」扫描必须跳过它，否则会 retire 成 done，云端没有却凭空消失。
     """
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("sync/executor.py")
     start = src.index("def _execute_sync")
     end = src.index("\n    def ", start + 10)
     body = src[start:end]
@@ -118,7 +118,7 @@ def test_hold_does_not_turn_a_blocked_failure_into_recovery():
 
 def test_revert_clears_the_retry_budget_columns():
     """⚠️ review F3：回退后台账里的 exhausted_at/retry_count 必须清零。"""
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("sync/executor.py")
     cd2_src = _plugin_src("cd2_ops.py")
     start = cd2_src.index("def _cd2_recover_failed_in_flight")
     end = cd2_src.index("\n    def ", start + 10)
@@ -130,7 +130,7 @@ def test_revert_clears_the_retry_budget_columns():
 
 def test_scheduled_cycle_has_revert_hook():
     """定时巡检必须挂回退入口（上一轮判失败过早的撤回路径）。"""
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("sync/executor.py")
     assert "_cd2_recover_failed_in_flight" in src
 
 
@@ -223,7 +223,7 @@ def test_notification_appends_cd2_failure_line():
 
 def test_items_payload_exposes_cd2_state():
     """看板条目要下发 cd2_state_text，前端据此显示失败徽章。"""
-    src = _plugin_src("__init__.py")
+    src = _plugin_src("ledger_bind.py")
     assert "cd2_state_text" in src
     assert "cd2_failed" in src
 

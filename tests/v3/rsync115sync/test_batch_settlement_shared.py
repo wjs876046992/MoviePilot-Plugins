@@ -148,7 +148,8 @@ def test_execute_sync_has_no_per_mode_settlement_split():
     缺陷的根因是结算写在 `mode == "ready"` 分支里、retry 只调 arm_watch。
     收口后 `__init__.py` 里不应再出现 `if mode == "ready"` 的结算块。
     """
-    src = _plugin_src("__init__.py")
+    # 阶段 4 拆分后 _execute_sync 位于 sync/executor.py
+    src = _plugin_src("sync/executor.py")
     assert "_settle_candidate_batch" in src, "结算未收口到共享方法"
     assert 'if mode in ("ready", "retry"):' in src, (
         "ready/retry 结算没有合并成同一分支")

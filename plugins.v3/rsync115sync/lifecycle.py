@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -631,12 +632,17 @@ class LifecycleMixin:
         ⚠️ 同一任务 ID 重复追加时宿主只保留最后一次，因此反复重载不会堆积任务；
         插件重载换成新实例后宿主会丢弃旧实例登记的任务。
         """
-        if _add_plugin_once_job is None:
+        # 运行时从组合根解析：测试/宿主 patch 的是 `app.plugins.rsync115sync`
+        # 上的门面（组合根是唯一真相），导入期绑定值会绕过这些注入点。
+        root = sys.modules.get(__package__)
+        job = (getattr(root, "_add_plugin_once_job", _add_plugin_once_job)
+               if root is not None else _add_plugin_once_job)
+        if job is None:
             logger.debug("[Rsync115Sync] 宿主未提供 add_plugin_once_job，"
                          "跳过启动期助手健康检查（定期复查仍会在下一轮 cron 生效）")
             return
         try:
-            scheduled = _add_plugin_once_job(
+            scheduled = job(
                 self.__class__.__name__,
                 "helper_health_startup",
                 self._helper_health_check,

@@ -21,7 +21,8 @@ def _plugin_dir():
 
 PLUGIN_DIR = _plugin_dir()
 PAGE = (PLUGIN_DIR / "src" / "components" / "Page.vue").read_text(encoding="utf-8")
-INIT_SRC = (PLUGIN_DIR / "__init__.py").read_text(encoding="utf-8")
+# 阶段 3 拆分后 /status 实现在 dashboard/status_api.py
+STATUS_SRC = (PLUGIN_DIR / "dashboard" / "status_api.py").read_text(encoding="utf-8")
 
 
 def _extract_function(src, name):
@@ -126,7 +127,7 @@ def test_cd2_backoff_remaining_rendered_and_warning_items_exist():
 
 
 def test_status_endpoint_exposes_enabled_and_listen_transfer_with_getattr():
-    tree = ast.parse(INIT_SRC)
+    tree = ast.parse(STATUS_SRC)
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef))
     fn = next(m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "_api_get_status")
     src = ast.unparse(fn)

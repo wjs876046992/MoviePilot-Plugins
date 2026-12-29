@@ -74,11 +74,14 @@ def test_no_endpoint_signature_uses_a_host_event_type():
     而现象是"看板上某个按钮不见了" —— 与注解毫无直观联系。
     """
     pkg = _plugin_dir()
-    endpoints = _registered_endpoints((pkg / "__init__.py").read_text(encoding="utf-8"))
+    # 拆分后端点注册表在 lifecycle.py，方法分布在顶层 Mixin 与 dashboard/、sync/ 子包
+    endpoints = set()
+    for f in pkg.rglob("*.py"):
+        endpoints |= _registered_endpoints(f.read_text(encoding="utf-8"))
     assert endpoints, "没扫到任何端点，注册表结构可能变了"
 
     bad = []
-    for f in pkg.glob("*.py"):
+    for f in pkg.rglob("*.py"):
         src = f.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(src)):
             if not isinstance(node, ast.FunctionDef) or node.name not in endpoints:

@@ -6,11 +6,13 @@
 
 依赖说明：
 - 模块级辅助 `_ingest_stamp` / `_today_start_ts` / `_is_video_file` /
-  `_webhook_event_info_class` 仍定义在组合根 `__init__.py`，本模块通过包根
-  引用；组合根在主类定义**之前**导入本模块，故这些名字此时已就位。
+  `_webhook_event_info_class` 仍定义在组合根 `__init__.py`；本模块在调用时
+  从包根动态取（组合根是唯一真相，测试与宿主也 patch 包根），不在导入期绑定
+  值拷贝 —— 否则 monkeypatch 包根常量不会作用到本模块执行点。
 - `paths` / `webhook` / `sidecar_copy` / `ignore` 为包内纯函数模块，直接相对导入。
 """
 import os
+import sys
 import time
 import traceback
 from typing import Any, Dict, List, Optional
@@ -34,12 +36,11 @@ from .paths import (
 )
 from .ignore import is_ignored as _ignore_is_ignored
 from .paths import ext_of as _ext_of, valid_extension as _wh_valid_extension
-from . import (
-    _ingest_stamp,
-    _today_start_ts,
-    _is_video_file,
-    _webhook_event_info_class,
-)
+
+
+def _root_helper(name: str):
+    """从组合根动态解析模块级辅助函数（包根是唯一真相，测试也 patch 那里）。"""
+    return getattr(sys.modules[__package__], name)
 
 
 # 注意：on_webhook_message 是宿主按声明类类名解析的事件处理器，必须留在 Rsync115Sync
@@ -131,7 +132,7 @@ class IngestMixin:
                     # 若当前文件是主媒体视频，无论从扫描还是单文件 Webhook 进来，
                     # 均检索同目录下同主名的伴生字幕（.srt, .ass 等），并继承主视频的冷却基准，
                     # 确保视频与外挂字幕成套入队、同一时刻到期并在同一批 rsync 中上传。
-                    if _is_video_file(file_path):
+                    if _root_helper("_is_video_file")(file_path):
                         rel_path = os.path.relpath(file_path, src_root)
                         sidecars = self._find_sidecar_files(src_root, rel_path, dir_cache)
                         if sidecars:
@@ -504,6 +505,10 @@ class IngestMixin:
         :return: 本次新入队的文件数 / number of files newly enqueued
         """
         now_ts = time.time()
+        # 从包根动态取：测试/宿主 patch 的是 `app.plugins.rsync115sync._ingest_stamp`
+        # 与 `_today_start_ts`，导入期绑定值会绕过这些注入点。
+        _ingest_stamp = _root_helper("_ingest_stamp")
+        _today_start_ts = _root_helper("_today_start_ts")
         total_added = 0
         sidecar_cursor_map = getattr(self, "_sidecar_copy_cursor", None)
         if not isinstance(sidecar_cursor_map, dict):
@@ -820,7 +825,7 @@ class IngestMixin:
                             f"**不属于任何映射**，不认领（避免短路宿主解析器）: "
                             f"{_brief_paths(raw_paths)}；当前映射的源目录: {mapping_desc}")
                 return None
-            return _webhook_event_info_class()(
+            return _root_helper("_webhook_event_info_class")()(
                 event="library.new",
                 channel=self.WEBHOOK_TARGET,
                 server_name=self.WEBHOOK_TARGET,

@@ -162,7 +162,12 @@ def test_ignore_duplicate_request_is_idempotent(tmp_path):
 def test_strm_ignore_endpoint_registered():
     """看板前端会 post /strm_ignore，端点漏注册会让按钮静默失效。"""
     module = importlib.import_module("app.plugins.rsync115sync")
-    import inspect
-    # 端点表在实例方法 get_api 里构造，检查源码中包含注册项即可
-    src = inspect.getsource(module.Rsync115Sync)
+    plugin_dir = os.path.dirname(os.path.abspath(module.__file__))
+    # 阶段 4 拆分后端点注册表在 lifecycle.py 的 get_api()，跨全部模块聚合检查
+    src = ""
+    for root, _dirs, files in os.walk(plugin_dir):
+        for fn in files:
+            if fn.endswith(".py"):
+                with open(os.path.join(root, fn), encoding="utf-8") as fh:
+                    src += fh.read() + "\n"
     assert '"/strm_ignore"' in src

@@ -270,7 +270,9 @@ def test_audit_phase_is_announced():
     import os
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    src = open(os.path.join(root, "plugins.v3", "rsync115sync", "__init__.py"),
+    # 阶段 4 拆分后编排在 sync/executor.py
+    src = open(os.path.join(root, "plugins.v3", "rsync115sync",
+                            "sync", "executor.py"),
                encoding="utf-8").read()
     assert 'phase="对账核对"' in src, "对账阶段没有切阶段名"
     # 而且必须在**调用对账之前**切（顺序错了等于没切）
