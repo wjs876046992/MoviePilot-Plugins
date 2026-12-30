@@ -20,7 +20,7 @@ import pytest
 
 def _load_tree_walk():
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "tree_walk.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "strm" / "tree_walk.py"
         if p.is_file():
             spec = importlib.util.spec_from_file_location("_rsync115sync_tree_walk_test", p)
             mod = importlib.util.module_from_spec(spec)

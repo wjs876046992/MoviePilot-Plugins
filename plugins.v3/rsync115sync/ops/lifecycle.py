@@ -16,9 +16,9 @@ from app.sdk.events import Event, eventmanager
 from app.schemas.types import EventType
 from app.sdk.logging import logger
 
-from . import _normalize_strm_generator
-from . import store as _store_mod
-from .constants import (
+from .. import _normalize_strm_generator
+from ..core import store as _store_mod
+from ..core.constants import (
     AUTO_RETRY_ENABLED_DEFAULT as _AUTO_RETRY_ENABLED_DEFAULT,
     AUTO_RETRY_LIMIT_DEFAULT as _AUTO_RETRY_LIMIT_DEFAULT,
     CD2_API_URL_DEFAULT as _CD2_API_URL_DEFAULT,
@@ -26,7 +26,7 @@ from .constants import (
     HELPER_HEALTH_STARTUP_DELAY as _HELPER_HEALTH_STARTUP_DELAY,
     STRM_GENERATOR_DEFAULT as _STRM_GENERATOR_DEFAULT,
 )
-from .store import Store as _Store
+from ..core.store import Store as _Store
 
 # 宿主调度门面：缺失时降级为 None（与组合根同一容错约定）
 try:
@@ -634,9 +634,19 @@ class LifecycleMixin:
         """
         # 运行时从组合根解析：测试/宿主 patch 的是 `app.plugins.rsync115sync`
         # 上的门面（组合根是唯一真相），导入期绑定值会绕过这些注入点。
-        root = sys.modules.get(__package__)
-        job = (getattr(root, "_add_plugin_once_job", _add_plugin_once_job)
-               if root is not None else _add_plugin_once_job)
+        # 2026-12-30 重构后本模块位于 ops/ 子包，`__package__` 是 `...rsync115sync.ops`
+        # 而非组合根；组合根是插件包顶层。优先取 `app.plugins.rsync115sync`，
+        # 其次取本模块上包链的顶层（测试用 fake 包名加载组合根时也成立）。
+        root = sys.modules.get("app.plugins.rsync115sync")
+        job = (getattr(root, "_add_plugin_once_job", None)
+               if root is not None else None)
+        if job is None:
+            # 测试用 fake 包名加载组合根时，patch 落在组合根模块上
+            pkg_name = (__package__ or "").split(".")[0]
+            fake_root = sys.modules.get(pkg_name) if pkg_name else None
+            job = getattr(fake_root, "_add_plugin_once_job", None) if fake_root is not None else None
+        if job is None:
+            job = _add_plugin_once_job
         if job is None:
             logger.debug("[Rsync115Sync] 宿主未提供 add_plugin_once_job，"
                          "跳过启动期助手健康检查（定期复查仍会在下一轮 cron 生效）")

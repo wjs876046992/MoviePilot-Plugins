@@ -45,15 +45,15 @@ from typing import Any, Dict, List, Optional
 from app.sdk.logging import logger
 
 from . import cd2 as _cd2   # noqa: E402
-from . import store as _store_mod   # noqa: E402
-from .constants import (    # noqa: E402
+from ..core import store as _store_mod   # noqa: E402
+from ..core.constants import (    # noqa: E402
     CD2_API_URL_DEFAULT as _CD2_API_URL_DEFAULT,
     CD2_FAILURE_BACKOFF_SECS as _CD2_FAILURE_BACKOFF_SECS,
     CD2_QUERY_CACHE_SECS as _CD2_QUERY_CACHE_SECS,
     CD2_QUERY_ENABLED_DEFAULT as _CD2_QUERY_ENABLED_DEFAULT,
     MAX_LOGGED_PATHS as _MAX_LOGGED_PATHS,
 )
-from .paths import (        # noqa: E402
+from ..core.paths import (        # noqa: E402
     brief_paths as _brief_paths,
 )
 

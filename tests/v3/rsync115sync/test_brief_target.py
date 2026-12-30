@@ -29,13 +29,24 @@ _PLUGIN_DIR = os.path.join(
 )
 
 
+def _ensure_subpackages(root, pkg_name):
+    """镜像真实子包层级，使 `..core` / `..cd2` 等相对导入在 fake 包下可解析。"""
+    for sub in ("core", "strm", "sync", "cd2", "ops"):
+        full = f"{pkg_name}.{sub}"
+        if full not in sys.modules:
+            m = types.ModuleType(full)
+            m.__path__ = [os.path.join(root, sub)]
+            sys.modules[full] = m
+
+
 def _strm():
     name = "_rp_brief_target_test"
     if name not in sys.modules:
         pkg = types.ModuleType(name)
         pkg.__path__ = [_PLUGIN_DIR]
         sys.modules[name] = pkg
-    return importlib.import_module(f"{name}.strm")
+        _ensure_subpackages(_PLUGIN_DIR, name)
+    return importlib.import_module(f"{name}.strm.strm")
 
 
 def _pair(name="电视剧", src="/emby/TV", strm_dir="/strms/TV"):

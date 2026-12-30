@@ -47,18 +47,20 @@ def test_mixins_are_stateless():
     **不会被重置**，两个虚拟分身会共用同一份清单/队列。因此拆分红线是：
     Mixin 里只允许方法定义与导入。
     """
-    for name in ("strm_ops", "sync_ops", "commands", "cd2_ops"):
-        tree = ast.parse((_plugin_dir() / f"{name}.py").read_text(encoding="utf-8"))
+    # 2026-12-30 重构：Mixin 已按功能域迁入子包（strm/ sync/ ops/ cd2/）
+    for name, sub in (("strm_ops", "strm"), ("sync_ops", "sync"),
+                      ("commands", "ops"), ("cd2_ops", "cd2")):
+        tree = ast.parse((_plugin_dir() / sub / f"{name}.py").read_text(encoding="utf-8"))
         for node in tree.body:
             if isinstance(node, (ast.Assign, ast.AugAssign)):
                 raise AssertionError(
-                    f"{name}.py 模块级出现赋值语句 —— Mixin 必须保持无状态"
+                    f"{sub}/{name}.py 模块级出现赋值语句 —— Mixin 必须保持无状态"
                 )
             if isinstance(node, ast.ClassDef) and node.name.endswith("Mixin"):
                 for item in node.body:
                     if isinstance(item, ast.Assign):
                         raise AssertionError(
-                            f"{name}.Mixin 类体出现赋值 —— 状态必须留在插件实例上"
+                            f"{sub}/{name}.Mixin 类体出现赋值 —— 状态必须留在插件实例上"
                         )
 
 
@@ -102,7 +104,7 @@ def test_instantiation_smoke(tmp_path):
     全走，落盘目标全隔离。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    store = importlib.import_module("app.plugins.rsync115sync.store")
+    store = importlib.import_module("app.plugins.rsync115sync.core.store")
     plugin = module.Rsync115Sync()
     # ---- 隔离持久化：任何 save_data/get_data 都落在本用例的字典里 ----
     saved: dict = {}

@@ -12,9 +12,9 @@ from apscheduler.triggers.cron import CronTrigger
 from app.sdk.logging import logger
 
 from .. import _HEALTH_CD2_TIMEOUT, _HEALTH_FS_BUDGET_SECS, _HEALTH_FS_POOL, _HEALTH_RUN_LOCK
-from .. import cd2 as _cd2
-from .. import health as _health
-from ..paths import pair_name as _pair_name
+from ..cd2 import cd2 as _cd2
+from ..core import health as _health
+from ..core.paths import pair_name as _pair_name
 
 
 class HealthApiMixin:

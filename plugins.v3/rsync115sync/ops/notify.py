@@ -10,7 +10,7 @@ from app.sdk.events import Event
 from app.sdk.logging import logger
 
 from .commands import _message_type_cls
-from .constants import MAX_LOGGED_PATHS as _MAX_LOGGED_PATHS
+from ..core.constants import MAX_LOGGED_PATHS as _MAX_LOGGED_PATHS
 
 
 class NotifyMixin:

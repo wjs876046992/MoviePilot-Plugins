@@ -6144,3 +6144,22 @@ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持�
 - **问题**：疑似清单里同一目录的多集剧集，对其中一条点「尝试生成 strm」时助手会按目录遍历整个目录（`gen_targets_for_suspects` 按目录去重），但后端此前只把请求里显式传入的 key 移回观察期；同目录其余疑似条目仍留在疑似清单，看起来像没处理到，且宽限计时不会重置。
 - **做法**：发送成功后按实际发出的目录反查 `_strm_suspects` 中所有命中目录的条目（仅可观察且未忽略），与请求命中的条目一并写入 `strm_gen_requested` 并 `_rearm_after_gen_request`；返回消息补充「同目录另有 N 个疑似条目一并移回观察期」。
 - **测试**：`tests/v3/rsync115sync/test_strm_generate.py::test_same_directory_suspects_are_rearmed_together`。
+
+
+---
+
+## 模块结构重构：平铺 py 迁入功能子包（2026-12-30，alpha，不改版本字段）
+
+- **动机**：根目录原有 24 个平铺 `.py`（约 1.4 万行），新增模块时定位困难；按功能域归入子包，降低根目录膨胀与导入面混乱。
+- **约束**：根 `__init__.py` 必须保留（宿主包加载、主类 `Rsync115Sync`、`plugin_version` 字面量、3 个事件处理器、组合根注入 `_PluginManager` / `MessageType` 等均依赖它）；只移动其余模块。
+- **新布局**：
+  - `core/`：`constants.py` `paths.py` `store.py` `ignore.py` `health.py` `ratelimit.py` `config.py` `ledger_bind.py`
+  - `strm/`：`strm.py` `strm_ops.py` `cleanup.py` `tree_walk.py`
+  - `sync/`（并入原 `sync/` 子包）：`sync_ops.py` `ingest.py` `webhook.py` `sidecar_copy.py` `progress.py` `progress_ops.py`，与 `runner.py` / `settle.py` / `executor.py` 同包
+  - `cd2/`：`cd2.py` `cd2_ops.py`
+  - `ops/`：`commands.py` `lifecycle.py` `notify.py`
+  - `dashboard/` 未移动
+- **实现要点**：跨包相对导入改为 `..core` / `..strm` / `..cd2` / `..sync` / `..ops`；`sync/ingest.py::_root_helper` 与 `ops/lifecycle.py::_schedule_startup_helper_check` 不再依赖 `__package__` 指向组合根（子包下 `__package__` 是子包名），改为固定解析 `app.plugins.rsync115sync` 并兼容 fake 包名测试。
+- **测试同步**：`test_split_contract.py` 的 Mixin 无状态路径、约 40 个测试的旧模块路径/`_func_src` 文件名/fake 包层级（镜像 `core/ strm/ sync/ cd2/ ops/` 子包）已同步更新；`test_state_transition.py::_func_src` 支持按文件名递归查找子包。
+- **验证**：`--noconftest` + `.testhost` stub 下 `tests/v3/rsync115sync` 1013 passed / 32 skipped，仅余 2 个与本次无关的既有 `_api_get_items` 源码断言失败（`page_by_status` / `if ledger is None:`，重构前即存在）。
+- **alpha 规则**：版本字段保持 `1.1.5`，走 `local_plugins` git pull 部署，不发市场；后端改动，无需重建 `dist/`。

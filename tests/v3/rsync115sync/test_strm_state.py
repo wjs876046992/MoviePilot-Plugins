@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from app.plugins.rsync115sync import strm
+from app.plugins.rsync115sync.strm import strm
 
 
 def _pair(name="TV", src="/media/TV", strm_dir="/strm/TV"):

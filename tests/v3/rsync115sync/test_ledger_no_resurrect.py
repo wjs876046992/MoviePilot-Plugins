@@ -70,8 +70,8 @@ def _fresh_plugin(root, stored):
         saved[k] = v
         # 与真实宿主一致：值是台账替身时，插件的覆盖点会跳过它，
         # 因此它**不会**被写回 `stored`（这正是死循环的关键前提）。
-        if not isinstance(v, (module.store.LedgerMapping,
-                              module.store.LedgerFieldMap)):
+        if not isinstance(v, (module._store_mod.LedgerMapping,
+                              module._store_mod.LedgerFieldMap)):
             stored[k] = v
         return True
 
@@ -257,7 +257,7 @@ def test_cursor_stays_in_save_data_not_the_ledger():
         "游标不再从 save_data 恢复 —— 若已迁进台账，需同步更新存储边界文档"
     )
     # 台账 schema 里不得出现游标字段
-    from app.plugins.rsync115sync import store as store_mod
+    from app.plugins.rsync115sync.core import store as store_mod
     schema_src = inspect.getsource(store_mod.Store._init_schema)
     assert "cursor" not in schema_src.lower(), "台账 schema 里出现了游标字段"
 

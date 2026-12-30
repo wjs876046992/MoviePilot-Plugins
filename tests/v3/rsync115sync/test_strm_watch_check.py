@@ -229,7 +229,7 @@ def test_check_notifies_when_entry_becomes_suspect(tmp_path):
     plugin._is_ignored = lambda k: False
     plugin._reset_strm_notified_if_clear = lambda: None
     plugin._notify_strm_suspects = lambda keys: notified.append(list(keys))
-    import app.plugins.rsync115sync.strm as strm_mod
+    import app.plugins.rsync115sync.strm.strm as strm_mod
     import pytest as _pytest
     _pytest.MonkeyPatch().setattr(strm_mod, "source_root_of", lambda k, p: "")
 
@@ -309,7 +309,7 @@ def test_dashboard_and_command_share_the_same_check_implementation(tmp_path):
     后者额外做了疑似清理。这条断言把命令侧的调用钉在端点上。
     """
     import app.plugins.rsync115sync as pkg
-    src = inspect.getsource(pkg.commands.CommandsMixin._dispatch_command)
+    src = inspect.getsource(pkg.commands_mod.CommandsMixin._dispatch_command)
     seg = src[src.index('if arg_lower in ("check", "检查"'):]
     seg = seg[:seg.index("return")]
     assert "_api_strm_check" in seg, (

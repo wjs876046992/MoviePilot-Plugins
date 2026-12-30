@@ -23,7 +23,7 @@ from app.sdk.logging import logger
 
 from . import webhook as _wh
 from . import sidecar_copy as _sidecar_copy
-from .paths import (
+from ..core.paths import (
     brief_paths as _brief_paths,
     excluded_dir_names as _excluded_dir_names,
     is_junk_file_name as _is_junk_file_name,
@@ -34,13 +34,13 @@ from .paths import (
     strm_root as _strm_root,
     valid_exts_of as _valid_exts_of,
 )
-from .ignore import is_ignored as _ignore_is_ignored
-from .paths import ext_of as _ext_of, valid_extension as _wh_valid_extension
+from ..core.ignore import is_ignored as _ignore_is_ignored
+from ..core.paths import ext_of as _ext_of, valid_extension as _wh_valid_extension
 
 
 def _root_helper(name: str):
     """从组合根动态解析模块级辅助函数（包根是唯一真相，测试也 patch 那里）。"""
-    return getattr(sys.modules[__package__], name)
+    return getattr(sys.modules["app.plugins.rsync115sync"], name)
 
 
 # 注意：on_webhook_message 是宿主按声明类类名解析的事件处理器，必须留在 Rsync115Sync

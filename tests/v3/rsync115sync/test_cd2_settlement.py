@@ -44,7 +44,7 @@ def _fixture(tmp_path):
     try:
         import importlib
         mod = importlib.import_module("app.plugins.rsync115sync")
-        store = importlib.import_module("app.plugins.rsync115sync.store")
+        store = importlib.import_module("app.plugins.rsync115sync.core.store")
     except Exception as exc:
         pytest.skip(f"无法导入（{exc.__class__.__name__}）")
     ledger = store.Store(os.path.join(str(tmp_path), "ledger.sqlite3"))
@@ -119,7 +119,7 @@ def test_hold_does_not_turn_a_blocked_failure_into_recovery():
 def test_revert_clears_the_retry_budget_columns():
     """⚠️ review F3：回退后台账里的 exhausted_at/retry_count 必须清零。"""
     src = _plugin_src("sync/executor.py")
-    cd2_src = _plugin_src("cd2_ops.py")
+    cd2_src = _plugin_src("cd2/cd2_ops.py")
     start = cd2_src.index("def _cd2_recover_failed_in_flight")
     end = cd2_src.index("\n    def ", start + 10)
     body = cd2_src[start:end]
@@ -193,7 +193,7 @@ def test_revert_is_noop_when_cd2_unknown_or_empty(tmp_path):
 
 def test_failed_for_never_feeds_in_flight():
     """`_cd2_failed_for` 的结果不得进入在传判据 —— 失败不是"在传"。"""
-    src = _plugin_src("cd2_ops.py")
+    src = _plugin_src("cd2/cd2_ops.py")
     assert "_cd2_failed_for" in src
     # 在传判据仍只由 _cd2_in_flight_for 提供
     assert "_cd2_in_flight_for" in src
@@ -216,14 +216,14 @@ def test_failed_for_returns_empty_when_query_unavailable():
 
 def test_notification_appends_cd2_failure_line():
     """通知正文必须用 ↳ 追加失败说明，且不改变原有条目格式。"""
-    src = _plugin_src("strm_ops.py")
+    src = _plugin_src("strm/strm_ops.py")
     assert "↳ CD2 上传失败" in src
     assert "不是慢" in src
 
 
 def test_items_payload_exposes_cd2_state():
     """看板条目要下发 cd2_state_text，前端据此显示失败徽章。"""
-    src = _plugin_src("ledger_bind.py")
+    src = _plugin_src("core/ledger_bind.py")
     assert "cd2_state_text" in src
     assert "cd2_failed" in src
 

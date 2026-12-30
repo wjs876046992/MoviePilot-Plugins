@@ -22,7 +22,7 @@ def _plugin_dir() -> Path:
 
 _PLUGIN_DIR = _plugin_dir()
 _CONFIG_VUE = (_PLUGIN_DIR / "src" / "components" / "Config.vue").read_text(encoding="utf-8")
-_CONSTANTS = (_PLUGIN_DIR / "constants.py").read_text(encoding="utf-8")
+_CONSTANTS = (_PLUGIN_DIR / "core" / "constants.py").read_text(encoding="utf-8")
 
 
 def test_checkbox_and_states_exist():

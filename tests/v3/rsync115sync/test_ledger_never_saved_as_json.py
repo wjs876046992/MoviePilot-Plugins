@@ -29,7 +29,7 @@ import importlib
 
 def _status(name):
     """按名字取台账里的 STATUS_* 常量（避免在文件顶部硬编码一串 import）。"""
-    from app.plugins.rsync115sync import store
+    from app.plugins.rsync115sync.core import store
     return getattr(store, f"STATUS_{name}")
 
 
@@ -48,7 +48,7 @@ def _plugin_with_ledger(root):
     「不抛异常」，漏掉真正的事故形态（静默写进去）。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    from app.plugins.rsync115sync.store import (
+    from app.plugins.rsync115sync.core.store import (
         LedgerMapping, STATUS_CANDIDATE, STATUS_PENDING_VERIFY, Store,
     )
 
@@ -58,9 +58,9 @@ def _plugin_with_ledger(root):
     plugin._pending_queue = LedgerMapping(ledger, STATUS_CANDIDATE)
     plugin._strm_watch = LedgerMapping(ledger, STATUS_PENDING_VERIFY)
     plugin._strm_suspects = LedgerMapping(
-        ledger, module.store.STATUS_SUSPECT,
+        ledger, module._store_mod.STATUS_SUSPECT,
         ts_field="verified_at", extra_from_value={"origin": "origin"})
-    plugin._strm_gen_requested = module.store.LedgerFieldMap(
+    plugin._strm_gen_requested = module._store_mod.LedgerFieldMap(
         ledger, "gen_requested_at")
 
     class _HostData:
@@ -151,7 +151,7 @@ def test_clearing_keeps_the_mapping_object_not_a_plain_dict(tmp_path):
     而台账里那些行永远留着。表现是"点了清空、刷新又回来了"。
     """
     plugin, ledger = _plugin_with_ledger(tmp_path)
-    from app.plugins.rsync115sync.store import LedgerMapping
+    from app.plugins.rsync115sync.core.store import LedgerMapping
 
     plugin._strm_watch["电视剧:a.mkv"] = 1.0
     plugin._strm_suspects["电视剧:b.mkv"] = {"ts": 1.0, "origin": "scan"}

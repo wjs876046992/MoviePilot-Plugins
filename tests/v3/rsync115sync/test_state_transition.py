@@ -28,7 +28,7 @@ _PLUGIN_DIR = os.path.join(_REPO, "plugins.v3", "rsync115sync")
 
 def _load_store():
     """按文件路径加载 store.py（它无相对导入、无 app 依赖）。"""
-    path = os.path.join(_PLUGIN_DIR, "store.py")
+    path = os.path.join(_PLUGIN_DIR, "core", "store.py")
     spec = importlib.util.spec_from_file_location("_rsync_store_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -86,6 +86,14 @@ def _func_src(filename, funcname):
         body = _extract_func(_read(filename), funcname)
         if body is not None:
             return body
+    # 2026-12-30 重构：模块迁入功能子包后，按文件名递归查找（同名文件可能多份，
+    # 命中即止，保持"首选文件名"的语义不变）。
+    for root, _dirs, files in os.walk(_PLUGIN_DIR):
+        for fn in sorted(files):
+            if fn == os.path.basename(filename) and fn.endswith(".py"):
+                body = _extract_func(_read(os.path.relpath(os.path.join(root, fn), _PLUGIN_DIR)), funcname)
+                if body is not None:
+                    return body
     for root, _dirs, files in os.walk(_PLUGIN_DIR):
         for fn in sorted(files):
             if not fn.endswith(".py"):
@@ -497,7 +505,7 @@ def test_manual_retry_resets_the_budget():
 
 def test_auto_retry_defaults_off_with_limit_three():
     """默认关闭 + 上限 3：老用户行为不变。"""
-    src = _read("constants.py")
+    src = _read(os.path.join("core", "constants.py"))
     assert "AUTO_RETRY_ENABLED_DEFAULT = False" in src
     assert "AUTO_RETRY_LIMIT_DEFAULT = 3" in src
 

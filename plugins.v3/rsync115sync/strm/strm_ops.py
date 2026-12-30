@@ -31,7 +31,7 @@ def _plugin_manager_cls():
     # 解析顺序刻意是「包根优先」：宿主与测试都 patch app.plugins.rsync115sync
     # 模块上的绑定（组合根），组合根注入的拷贝只兜底防循环导入期的空窗。
     try:
-        from . import _PluginManager as _pm
+        from .. import _PluginManager as _pm
         if _pm is not None:
             return _pm
     except Exception:  # pragma: no cover
@@ -51,13 +51,13 @@ def _is_hour_in_window(current_hour: int, start: int, end: int) -> bool:
         return start <= current_hour <= end
     return current_hour >= start or current_hour <= end
 
-from . import cd2 as _cd2   # noqa: E402
+from ..cd2 import cd2 as _cd2   # noqa: E402
 from . import cleanup as _cleanup   # noqa: E402
-from . import store as _store_mod   # noqa: E402
+from ..core import store as _store_mod   # noqa: E402
 from . import strm as _strm  # noqa: E402
 from . import tree_walk as _tree_walk  # noqa: E402
 
-from .constants import (  # noqa: E402
+from ..core.constants import (  # noqa: E402
     STRM_CHECK_INTERVAL as _STRM_CHECK_INTERVAL,
     CLEANUP_SWEEP_INTERVAL as _CLEANUP_SWEEP_INTERVAL,
     CLEANUP_QUIET_SECS as _CLEANUP_QUIET_SECS,
@@ -76,7 +76,7 @@ from .constants import (  # noqa: E402
     MAX_LOGGED_PATHS as _MAX_LOGGED_PATHS,
     STRM_GENERATOR_DEFAULT as _STRM_GENERATOR_DEFAULT,
 )
-from .paths import (  # noqa: E402
+from ..core.paths import (  # noqa: E402
     brief_paths as _brief_paths,
     excluded_dir_names as _excluded_dir_names,
     pair_name as _pair_name,
@@ -799,7 +799,7 @@ class StrmOpsMixin:
         def _is_ignored(rel: str) -> bool:
             return bool(self._is_ignored(_key_of(rel)))
 
-        from . import _ingest_stamp as _stamp
+        from .. import _ingest_stamp as _stamp
 
         def _stable_ts(rel: str) -> float:
             if rel in stamp_cache:

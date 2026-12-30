@@ -10,7 +10,7 @@ from typing import Any, Dict
 from app.sdk.logging import logger
 
 from . import store as _store_mod
-from . import strm as _strm
+from ..strm import strm as _strm
 from .ignore import add_rule as _ignore_add_rule
 
 

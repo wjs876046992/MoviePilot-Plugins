@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 
 from app.sdk.logging import logger
 
-from .. import store as _store_mod
+from ..core import store as _store_mod
 
 
 class ItemsApiMixin:

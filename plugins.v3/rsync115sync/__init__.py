@@ -159,33 +159,36 @@ def _ingest_stamp(file_path: str) -> float:
 
 
 # ---- 已拆分到兄弟模块 / extracted to sibling modules ----
-# 阶段 1（纯逻辑，无状态）：constants.py / paths.py / ignore.py / strm.py
-# 阶段 2（Mixin 方法块，仍无状态）：strm_ops.py / sync_ops.py / commands.py
-#   · strm_ops.py   strm 交叉验证状态机 + 助手联动 + 全部 strm Web API
-#   · sync_ops.py   上传限流 / 退避 / 冷却与补传队列
-#   · commands.py   /rsync_* 命令表、分发入口与回复通道
+# 功能域子包（2026-12-30 由根目录平铺迁入，导入面同步改为子包路径）：
+#   · core/   基础层：constants / paths / store / ignore / health / ratelimit / config / ledger_bind
+#   · strm/   strm 交叉验证：strm（纯逻辑）/ strm_ops（Mixin + Web API）/ cleanup / tree_walk
+#   · sync/   同步链路：sync_ops（限流/退避/补传队列）/ ingest / webhook / sidecar_copy / progress
+#   · cd2/    CD2 上传队列查询：cd2（客户端）/ cd2_ops（Mixin）
+#   · ops/    命令与生命周期：commands / lifecycle / notify
+#   · dashboard/  看板 API Mixin（未移动）
+# 状态红线不变：宿主会重新执行本文件，但插件自行导入的模块全局量是共享的，
 # 状态红线不变：宿主会重新执行本文件，但插件自行导入的模块全局量是共享的，
 # 因此**可变状态必须留在插件实例上**——Mixin 搬的是代码不是状态（见各模块头注释），
 # 组合根（本文件）负责把宿主能力绑定（_PluginManager / MessageType）注入兄弟模块。
 #
 # 这里用下划线别名导入，是为了让类体与既有调用点无需到处加模块前缀 ——
 # 类体在求值时能读到本模块的全局名字。
-from . import cd2 as _cd2  # noqa: E402
-from . import sidecar_copy as _sidecar_copy  # noqa: E402
-from . import strm as _strm  # noqa: E402
-from . import strm_ops as strm_ops_mod  # noqa: E402
-from .strm_ops import StrmOpsMixin  # noqa: E402
-from .sync_ops import SyncOpsMixin  # noqa: E402
+from .cd2 import cd2 as _cd2  # noqa: E402
+from .sync import sidecar_copy as _sidecar_copy  # noqa: E402
+from .strm import strm as _strm  # noqa: E402
+from .strm import strm_ops as strm_ops_mod  # noqa: E402
+from .strm.strm_ops import StrmOpsMixin  # noqa: E402
+from .sync.sync_ops import SyncOpsMixin  # noqa: E402
 # CD2 上传队列查询：判疑似前先问一句「这个文件是不是还在传」，
 # 避免把大文件正在上传误判成异常、进而被删旧重传打断（见 cd2_ops 头注释）。
-from .cd2_ops import Cd2OpsMixin  # noqa: E402
-from . import commands as commands_mod  # noqa: E402
-from .commands import CommandsMixin  # noqa: E402
+from .cd2.cd2_ops import Cd2OpsMixin  # noqa: E402
+from .ops import commands as commands_mod  # noqa: E402
+from .ops.commands import CommandsMixin  # noqa: E402
 # 组合根注入：宿主能力绑定以 __init__.py 为唯一真相（见 commands.py 头注释）。
 commands_mod.MessageType = MessageType  # noqa: E402
 # 组合根注入：宿主能力绑定以 __init__.py 为唯一真相，strm_ops 不留拷贝（见其模块头注释）。
 strm_ops_mod._PluginManager = _PluginManager  # noqa: E402
-from .constants import (  # noqa: E402
+from .core.constants import (  # noqa: E402
     DEFAULT_EXCLUDE_PATTERNS,
     DEFAULT_MEDIA_EXTENSIONS,
     DEFAULT_RSYNC_TIMEOUT,
@@ -222,13 +225,13 @@ from .constants import (  # noqa: E402
     STRM_VIDEO_EXTENSIONS,
     TOLERATED_EXIT_CODES as _TOLERATED_EXIT_CODES,
 )
-from .ignore import (  # noqa: E402
+from .core.ignore import (  # noqa: E402
     add_rule as _ignore_add_rule,
     filter_ignored as _ignore_filter,
     is_ignored as _ignore_is_ignored,
     remove_rule as _ignore_remove_rule,
 )
-from .paths import (  # noqa: E402
+from .core.paths import (  # noqa: E402
     brief_paths as _brief_paths,
     excluded_dir_names as _excluded_dir_names,
     ext_of as _ext_of,
@@ -247,13 +250,13 @@ from .paths import (  # noqa: E402
 # Webhook 报文解析（纯逻辑，无状态）。认领判据也在这里（判定「这条报文是不是发给
 # 本插件的」），但它不再是某个自建端点的内部函数 —— 自建端点已于 2026-09-22 移除，
 # 现在唯一的载体是宿主的平台 webhook 链路，见 DEVELOPMENT §9.18。
-from . import webhook as _wh  # noqa: E402
-from . import progress as _progress  # noqa: E402
+from .sync import webhook as _wh  # noqa: E402
+from .sync import progress as _progress  # noqa: E402
 from .sync.runner import RsyncRunner  # noqa: E402
 from .sync import settle as _settle  # noqa: E402
-from . import store as _store_mod  # noqa: E402
-from .store import Store as _Store  # noqa: E402
-from . import health as _health  # noqa: E402
+from .core import store as _store_mod  # noqa: E402
+from .core.store import Store as _Store  # noqa: E402
+from .core import health as _health  # noqa: E402
 
 _VIDEO_EXT_SET = {e.strip().lower() for e in STRM_VIDEO_EXTENSIONS.split(",") if e.strip()}
 
@@ -276,7 +279,7 @@ def _is_video_file(path: str) -> bool:
     return _ext_of(path).lower() in _VIDEO_EXT_SET
 
 
-from .ingest import IngestMixin  # noqa: E402
+from .sync.ingest import IngestMixin  # noqa: E402
 from .dashboard import (  # noqa: E402
     CleanupApiMixin,
     ConfigApiMixin,
@@ -286,12 +289,12 @@ from .dashboard import (  # noqa: E402
 )
 
 
-from .lifecycle import LifecycleMixin  # noqa: E402
-from .config import ConfigMixin  # noqa: E402
-from .ledger_bind import LedgerBindMixin  # noqa: E402
-from .ratelimit import RatelimitMixin  # noqa: E402
-from .notify import NotifyMixin  # noqa: E402
-from .progress_ops import ProgressMixin  # noqa: E402
+from .ops.lifecycle import LifecycleMixin  # noqa: E402
+from .core.config import ConfigMixin  # noqa: E402
+from .core.ledger_bind import LedgerBindMixin  # noqa: E402
+from .core.ratelimit import RatelimitMixin  # noqa: E402
+from .ops.notify import NotifyMixin  # noqa: E402
+from .sync.progress_ops import ProgressMixin  # noqa: E402
 from .sync.executor import SyncExecutorMixin  # noqa: E402
 
 

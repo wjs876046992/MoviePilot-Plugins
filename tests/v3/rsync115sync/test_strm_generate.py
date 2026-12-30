@@ -86,7 +86,7 @@ def _sent(monkeypatch, module):
     记录目标目录并返回成功。这比 patch 事件总线更贴近被验证的行为：
     本组关心的是「插件决定对哪些目录发命令」，不是宿主如何分发。
     """
-    from app.plugins.rsync115sync import strm as _strm_mod
+    from app.plugins.rsync115sync.strm import strm as _strm_mod
 
     sent: list = []
 
@@ -342,7 +342,7 @@ def test_over_directory_limit_rejects_whole_batch(monkeypatch, tmp_path):
     拒绝更糟。而且达到这个量级时逐目录触发已不划算，该由用户明确决策。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    from app.plugins.rsync115sync.constants import STRM_GEN_DIR_LIMIT
+    from app.plugins.rsync115sync.core.constants import STRM_GEN_DIR_LIMIT
 
     keys = [f"电视剧:剧{i}/Season 01/E01.mkv" for i in range(STRM_GEN_DIR_LIMIT + 5)]
     plugin = _plugin(str(tmp_path), conf={k: {"ts": time.time(), "origin": "scan"} for k in keys})
@@ -363,7 +363,7 @@ def test_over_directory_limit_rejects_whole_batch(monkeypatch, tmp_path):
 def test_limit_not_hit_still_processes(monkeypatch, tmp_path):
     """未达上限时正常执行（防止把「≥上限」误写成「>0」这类边界错误）。"""
     module = importlib.import_module("app.plugins.rsync115sync")
-    from app.plugins.rsync115sync.constants import STRM_GEN_DIR_LIMIT
+    from app.plugins.rsync115sync.core.constants import STRM_GEN_DIR_LIMIT
 
     keys = [f"电视剧:剧{i}/Season 01/E01.mkv" for i in range(STRM_GEN_DIR_LIMIT)]
     plugin = _plugin(str(tmp_path), conf={k: {"ts": time.time(), "origin": "scan"} for k in keys})
@@ -447,7 +447,7 @@ def test_gen_marker_survives_when_entry_returns_as_suspect(monkeypatch, tmp_path
     助手侧查「到底有没有生成」。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    import app.plugins.rsync115sync.strm as strm_mod
+    import app.plugins.rsync115sync.strm.strm as strm_mod
 
     key = "电视剧:a.mkv"
     plugin = _plugin(str(tmp_path), conf={key: {"ts": time.time(), "origin": "scan"}})
@@ -476,8 +476,8 @@ def test_gen_clock_uses_fixed_window_not_configured_grace(monkeypatch, tmp_path)
     「已生成」的即时反馈也一起消失。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    import app.plugins.rsync115sync.strm as strm_mod
-    from app.plugins.rsync115sync import strm as pure
+    import app.plugins.rsync115sync.strm.strm as strm_mod
+    from app.plugins.rsync115sync.strm import strm as pure
 
     key = "电视剧:a.mkv"
     plugin = _plugin(str(tmp_path))
@@ -503,7 +503,7 @@ def test_scan_does_not_demote_watching_entries(monkeypatch, tmp_path):
     看到的仍是同一批条目，功能表现为完全没作用。
     """
     module = importlib.import_module("app.plugins.rsync115sync")
-    import app.plugins.rsync115sync.strm as strm_mod
+    import app.plugins.rsync115sync.strm.strm as strm_mod
 
     key = "电视剧:a.mkv"
     plugin = _plugin(str(tmp_path))
@@ -522,7 +522,7 @@ def test_scan_does_not_demote_watching_entries(monkeypatch, tmp_path):
 def test_gen_marker_removed_when_watch_settles(monkeypatch, tmp_path):
     """strm 最终生成（正常解除）时，补生成标记随之清理，避免无限增长。"""
     module = importlib.import_module("app.plugins.rsync115sync")
-    import app.plugins.rsync115sync.strm as strm_mod
+    import app.plugins.rsync115sync.strm.strm as strm_mod
 
     key = "电视剧:a.mkv"
     plugin = _plugin(str(tmp_path))

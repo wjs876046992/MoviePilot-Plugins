@@ -27,7 +27,7 @@ from app.sdk.events import Event, eventmanager
 from app.schemas.types import EventType
 from app.sdk.logging import logger
 
-from .constants import (
+from ..core.constants import (
     STRM_SCAN_LIMIT,
     STRM_CMD_LIST_LIMIT as _STRM_CMD_LIST_LIMIT,
     RETRY_KEYWORD_LIMIT as _RETRY_KEYWORD_LIMIT,
@@ -37,7 +37,7 @@ from .constants import (
 # 「宿主能力探测」，真相源在组合根；本模块不留拷贝（理由同 strm_ops.py 头注释）。
 def _message_type_cls():
     try:
-        from . import MessageType as _mt
+        from .. import MessageType as _mt
         if _mt is not None:
             return _mt
     except Exception:  # pragma: no cover
@@ -221,7 +221,7 @@ class CommandsMixin:
         # 通知正文的显示宽度），而 list 正文列 10 条 —— 不传的话只有前 5 条
         # 有按条按钮，用户看着第 6 条的序号却找不到它的按钮。
         # Telegram 对按钮总数（100）与行数远宽于 10，这里不会触界。
-        from . import strm as _strm_mod
+        from ..strm import strm as _strm_mod
         buttons = _strm_mod.suspect_command_buttons(
             shown, self._sync_pairs, limit=len(shown), total_count=len(keys))
         buttons, oversized = _strm_mod.sanitize_buttons(buttons)
@@ -522,7 +522,7 @@ class CommandsMixin:
             # 64 字节上限，中文关键字必然超限 → 整条消息发不出去）。
             # 这里把指纹反查回完整 key，再交给与命令侧**同一个**实现
             # （含越权护栏），不在按钮路径重写一遍。
-            from .strm import fingerprint as _fp
+            from ..strm.strm import fingerprint as _fp
             keys = [k for k in self._strm_suspects if _fp(k) == target]
             if len(keys) != 1:
                 # 清单已变（条目被处理掉、或指纹撞车）→ **明确拒绝，绝不猜**。

@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from app.plugins.rsync115sync import paths
+from app.plugins.rsync115sync.core import paths
 
 
 def _pair(name="TV", src="/media/TV", dest="/115/TV", strm_dir="", all_ext=False):

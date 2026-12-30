@@ -11,7 +11,7 @@ ignore the exit code) and P0-2 (force pre-audit merge keeps unattempted problems
 
 import inspect
 
-from app.plugins.rsync115sync import paths
+from app.plugins.rsync115sync.core import paths
 
 
 # --------------------------------------------------------------------------

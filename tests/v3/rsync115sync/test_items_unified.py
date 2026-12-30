@@ -35,7 +35,7 @@ def _plugin_and_store():
     try:
         import importlib
         mod = importlib.import_module("app.plugins.rsync115sync")
-        store = importlib.import_module("app.plugins.rsync115sync.store")
+        store = importlib.import_module("app.plugins.rsync115sync.core.store")
     except Exception as exc:
         pytest.skip(f"无法导入（{exc.__class__.__name__}）")
     return mod, store

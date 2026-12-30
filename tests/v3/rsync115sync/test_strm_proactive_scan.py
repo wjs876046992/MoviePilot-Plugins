@@ -17,7 +17,7 @@ import os
 
 import pytest
 
-from app.plugins.rsync115sync import strm
+from app.plugins.rsync115sync.strm import strm
 
 
 def _pair(name="电视剧", src="/emby/TV", strm_dir="/strms/TV", all_ext=False):
@@ -361,7 +361,7 @@ def test_video_extensions_constant_excludes_subtitles():
     视频扩展名常量必须与同步用的 DEFAULT_MEDIA_EXTENSIONS **分开**，
     且不含任何字幕扩展名 —— 这是防误报的根本保障。
     """
-    from app.plugins.rsync115sync import constants
+    from app.plugins.rsync115sync.core import constants
 
     video = {e.strip().lower() for e in constants.STRM_VIDEO_EXTENSIONS.split(",") if e.strip()}
     sync = {e.strip().lower() for e in constants.DEFAULT_MEDIA_EXTENSIONS.split(",") if e.strip()}
@@ -374,7 +374,7 @@ def test_video_extensions_constant_excludes_subtitles():
 
 def test_video_extensions_cover_common_containers():
     """常见视频容器不能被漏掉，否则真实坏文件会被漏检。"""
-    from app.plugins.rsync115sync import constants
+    from app.plugins.rsync115sync.core import constants
 
     video = {e.strip().lower() for e in constants.STRM_VIDEO_EXTENSIONS.split(",") if e.strip()}
     for ext in ("mkv", "mp4", "ts", "avi", "mov", "wmv", "flv", "m2ts"):

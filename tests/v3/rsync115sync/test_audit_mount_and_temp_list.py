@@ -24,7 +24,7 @@ EXECUTOR_SRC = (PLUGIN_DIR / "sync" / "executor.py").read_text(encoding="utf-8")
 
 
 def _load_store_module():
-    spec = importlib.util.spec_from_file_location("_rsync_store_audit_test", PLUGIN_DIR / "store.py")
+    spec = importlib.util.spec_from_file_location("_rsync_store_audit_test", PLUGIN_DIR / "core" / "store.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -67,7 +67,7 @@ def test_temp_list_file_uses_mkstemp_not_predictable_path():
 
 def test_store_sets_wal_only_at_init_and_synchronous_normal_per_conn(tmp_path):
     mod = _load_store_module()
-    src = (PLUGIN_DIR / "store.py").read_text(encoding="utf-8")
+    src = (PLUGIN_DIR / "core" / "store.py").read_text(encoding="utf-8")
     # _connect 中不再有 journal_mode 语句
     c_start = src.index("def _connect(self)")
     c_end = src.index("def _write(", c_start)
@@ -173,7 +173,7 @@ def test_temp_list_cleanup_has_finally_safety_net():
 def test_store_warn_prefers_host_logger_with_fallback():
     """P2-2：写失败告警懒解析宿主 logger，缺失时退回标准库（保持无后端可测）。"""
     import ast
-    src = (PLUGIN_DIR / "store.py").read_text(encoding="utf-8")
+    src = (PLUGIN_DIR / "core" / "store.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = next(n for n in ast.walk(tree)
               if isinstance(n, ast.FunctionDef) and n.name == "_warn_write_failed")

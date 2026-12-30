@@ -25,12 +25,12 @@ import pytest
 def _plugin_dir():
     for parent in __import__("pathlib").Path(__file__).resolve().parents:
         candidate = parent / "plugins.v3" / "rsync115sync"
-        if (candidate / "cd2.py").is_file():
+        if (candidate / "cd2" / "cd2.py").is_file():
             return candidate
     pytest.skip("rsync115sync 源码目录未找到")
 
 
-sys.path.insert(0, str(_plugin_dir()))
+sys.path.insert(0, str(_plugin_dir() / "cd2"))
 import cd2  # noqa: E402
 
 
@@ -369,8 +369,8 @@ def test_user_facing_backend_strings_have_no_markdown():
 
     root = _plugin_dir()
     offenders = []
-    for name in ("__init__.py", "strm_ops.py", "cd2_ops.py",
-                 "commands.py", "sync_ops.py", "strm.py"):
+    for name in ("__init__.py", "strm/strm_ops.py", "cd2/cd2_ops.py",
+                 "ops/commands.py", "sync/sync_ops.py", "strm/strm.py"):
         path = root / name
         if not path.is_file():
             continue

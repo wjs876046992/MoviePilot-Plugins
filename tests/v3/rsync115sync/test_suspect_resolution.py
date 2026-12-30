@@ -326,7 +326,7 @@ def test_cooling_check_gate_comes_before_suspect_creation():
     import os
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm_ops.py")
+    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm", "strm_ops.py")
     tree = ast.parse(open(path, encoding="utf-8").read(), path)
 
     # 两个入口（全量扫描 / 关键字查询）都要有，且都在创建疑似之前

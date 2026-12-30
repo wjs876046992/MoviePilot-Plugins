@@ -30,7 +30,7 @@ import pytest
 
 def _sync_ops() -> str:
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "sync_ops.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "sync" / "sync_ops.py"
         if p.is_file():
             return p.read_text(encoding="utf-8")
     pytest.skip("sync_ops.py 未找到")
@@ -117,7 +117,7 @@ def test_scan_endpoint_is_post_not_get():
 def _init_py() -> str:
     """路由注册表在拆分后位于 lifecycle.py 的 get_api()。"""
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "lifecycle.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "ops" / "lifecycle.py"
         if p.is_file():
             return p.read_text(encoding="utf-8")
     pytest.skip("lifecycle.py 未找到")

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from .. import _normalize_strm_generator
-from ..constants import (
+from ..core.constants import (
     AUTO_RETRY_ENABLED_DEFAULT as _AUTO_RETRY_ENABLED_DEFAULT,
     AUTO_RETRY_LIMIT_DEFAULT as _AUTO_RETRY_LIMIT_DEFAULT,
     CD2_API_URL_DEFAULT as _CD2_API_URL_DEFAULT,

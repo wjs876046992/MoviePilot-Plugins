@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from app.plugins.rsync115sync import constants, paths
+from app.plugins.rsync115sync.core import constants, paths
 
 
 # ==========================================================================

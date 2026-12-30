@@ -80,7 +80,7 @@ sys.modules[_PKG] = _mod
 _spec.loader.exec_module(_mod)
 
 Rsync115Sync = _mod.Rsync115Sync
-strm_ops_mod = sys.modules[f"{_PKG}.strm_ops"]
+strm_ops_mod = sys.modules[f"{_PKG}.strm.strm_ops"]
 _is_hour_in_window = strm_ops_mod._is_hour_in_window
 
 

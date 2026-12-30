@@ -20,7 +20,7 @@ import pytest
 def _plugin_dir():
     for parent in Path(__file__).resolve().parents:
         cand = parent / "plugins.v3" / "rsync115sync"
-        if (cand / "store.py").is_file():
+        if (cand / "core" / "store.py").is_file():
             return cand
     raise RuntimeError("rsync115sync 源码目录未找到")
 
@@ -36,8 +36,8 @@ def _load_module(name, filename):
     return mod
 
 
-store_mod = _load_module("_rsync115sync_store_test", "store.py")
-health = _load_module("_rsync115sync_health_api_test", "health.py")
+store_mod = _load_module("_rsync115sync_store_test", "core/store.py")
+health = _load_module("_rsync115sync_health_api_test", "core/health.py")
 
 def _all_src():
     # 阶段4拆分后方法分布在各模块，拼全部插件源供静态断言使用
@@ -464,7 +464,7 @@ def test_ignore_event_written_once_in_helper_only():
     # 两个端点都不应各自再写一次 ignore 事件（_api_add_ignore 在 __init__.py）
     assert "log_event" not in _method_src("_api_add_ignore")
     # _api_strm_ignore 定义在 strm_ops.py，用 AST 检查它也不直接写 ignore 事件
-    ops_src = (PLUGIN_DIR / "strm_ops.py").read_text(encoding="utf-8")
+    ops_src = (PLUGIN_DIR / "strm" / "strm_ops.py").read_text(encoding="utf-8")
     ops_tree = ast.parse(ops_src)
     for node in ast.walk(ops_tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_api_strm_ignore":

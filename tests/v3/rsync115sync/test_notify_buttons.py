@@ -66,13 +66,24 @@ _PLUGIN_DIR = os.path.join(
 )
 
 
+def _ensure_subpackages(root, pkg_name):
+    """镜像真实子包层级，使 `..core` / `..cd2` 等相对导入在 fake 包下可解析。"""
+    for sub in ("core", "strm", "sync", "cd2", "ops"):
+        full = f"{pkg_name}.{sub}"
+        if full not in sys.modules:
+            m = types.ModuleType(full)
+            m.__path__ = [os.path.join(root, sub)]
+            sys.modules[full] = m
+
+
 def _strm():
     name = "_rp_btn_test"
     if name not in sys.modules:
         pkg = types.ModuleType(name)
         pkg.__path__ = [_PLUGIN_DIR]
         sys.modules[name] = pkg
-    return importlib.import_module(f"{name}.strm")
+        _ensure_subpackages(_PLUGIN_DIR, name)
+    return importlib.import_module(f"{name}.strm.strm")
 
 
 def _pair():
@@ -239,7 +250,7 @@ def test_handle_button_action_retry_all():
     2. 清单非空时，调用 _api_strm_retry 批量传入全部 key 并回执。
     """
     name = "_rp_btn_test"
-    cmds_mod = importlib.import_module(f"{name}.commands")
+    cmds_mod = importlib.import_module(f"{name}.ops.commands")
     cmds_mod.Event = _DummyEvent
     CommandsMixin = cmds_mod.CommandsMixin
 

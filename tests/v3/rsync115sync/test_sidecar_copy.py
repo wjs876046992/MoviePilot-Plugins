@@ -19,7 +19,7 @@ import pytest
 def _plugin_dir() -> Path:
     for parent in Path(__file__).resolve().parents:
         p = parent / "plugins.v3" / "rsync115sync"
-        if (p / "sidecar_copy.py").is_file():
+        if (p / "sync" / "sidecar_copy.py").is_file():
             return p
     raise RuntimeError("rsync115sync plugin dir not found")
 
@@ -29,7 +29,7 @@ _PLUGIN_DIR = _plugin_dir()
 
 def _load_sidecar_copy():
     spec = importlib.util.spec_from_file_location(
-        "_rsync115sync_sidecar_copy_test", _PLUGIN_DIR / "sidecar_copy.py")
+        "_rsync115sync_sidecar_copy_test", _PLUGIN_DIR / "sync" / "sidecar_copy.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -42,7 +42,7 @@ def _load_paths():
     sys.modules[pkg_name] = pkg
     for name in ("constants", "paths"):
         full = f"{pkg_name}.{name}"
-        spec = importlib.util.spec_from_file_location(full, _PLUGIN_DIR / f"{name}.py")
+        spec = importlib.util.spec_from_file_location(full, _PLUGIN_DIR / "core" / f"{name}.py")
         mod = importlib.util.module_from_spec(spec)
         sys.modules[full] = mod
         spec.loader.exec_module(mod)

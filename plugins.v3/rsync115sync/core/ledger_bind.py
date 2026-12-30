@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from app.sdk.logging import logger
 
-from . import cd2 as _cd2
+from ..cd2 import cd2 as _cd2
 from . import store as _store_mod
 from .ignore import (
     add_rule as _ignore_add_rule,

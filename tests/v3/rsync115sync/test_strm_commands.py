@@ -257,7 +257,7 @@ def test_list_reply_without_buttons_keeps_the_text_footer():
     # 不配 pairs：brief_target_of 解析不出目标 → suspect_command_buttons
     # 不会给任何条目按钮（整批操作不受 pairs 影响，仍在）。
     # 这里直接把整批按钮也去掉，模拟"超限整批丢弃"后的空按钮路径。
-    import app.plugins.rsync115sync.strm as strm_mod
+    import app.plugins.rsync115sync.strm.strm as strm_mod
     original = strm_mod.suspect_command_buttons
     strm_mod.suspect_command_buttons = lambda *a, **kw: []
     try:

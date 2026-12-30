@@ -25,7 +25,7 @@ def _fixture(tmp_path):
     try:
         import importlib
         mod = importlib.import_module("app.plugins.rsync115sync")
-        store = importlib.import_module("app.plugins.rsync115sync.store")
+        store = importlib.import_module("app.plugins.rsync115sync.core.store")
     except Exception as exc:
         pytest.skip(f"无法导入（{exc.__class__.__name__}）")
     ledger = store.Store(os.path.join(str(tmp_path), "ledger.sqlite3"))
@@ -47,7 +47,7 @@ def test_ignored_is_no_longer_a_ledger_status():
     """状态词表里不该再有 ignored —— 它是规则，不是文件状态。"""
     try:
         import importlib
-        store = importlib.import_module("app.plugins.rsync115sync.store")
+        store = importlib.import_module("app.plugins.rsync115sync.core.store")
     except Exception as exc:
         pytest.skip(f"无法导入（{exc.__class__.__name__}）")
     assert not hasattr(store, "STATUS_IGNORED")

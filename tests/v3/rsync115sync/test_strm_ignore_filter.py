@@ -16,7 +16,7 @@ import tempfile
 
 import pytest
 
-from app.plugins.rsync115sync import strm
+from app.plugins.rsync115sync.strm import strm
 
 
 def _plugin(root, *, rules=None, pair_name="电视剧", all_ext=False):
@@ -414,7 +414,7 @@ def test_prune_runs_automatically_on_plugin_load():
     # 文件」那个死循环。桩的宽容度就是测试的盲区（本仓已栽过多次）。
     def _save(k, v):
         saved[k] = v
-        if not isinstance(v, (module.store.LedgerMapping, module.store.LedgerFieldMap)):
+        if not isinstance(v, (module._store_mod.LedgerMapping, module._store_mod.LedgerFieldMap)):
             stored[k] = v
         return True
     plugin.save_data = _save
@@ -509,7 +509,7 @@ def test_watchable_reports_no_strm_dir_separately():
     _make_src(root, ["a.mkv", "a.zh.srt"])
     plugin = _plugin(root)
     module = importlib.import_module("app.plugins.rsync115sync")
-    strm_ops = importlib.import_module("app.plugins.rsync115sync.strm_ops")
+    strm_ops = importlib.import_module("app.plugins.rsync115sync.strm.strm_ops")
 
     ok, code, text = plugin._strm_watchable("电视剧:a.zh.srt")
     assert ok is False and code == strm_ops.SKIP_NON_VIDEO and text
@@ -664,7 +664,7 @@ def test_prune_invalid_watch_runs_automatically_on_plugin_load():
     # 死循环。桩的宽容度就是测试的盲区（本仓已栽过多次）。
     def _save(k, v):
         saved[k] = v
-        if not isinstance(v, (module.store.LedgerMapping, module.store.LedgerFieldMap)):
+        if not isinstance(v, (module._store_mod.LedgerMapping, module._store_mod.LedgerFieldMap)):
             stored[k] = v
         return True
     plugin.save_data = _save

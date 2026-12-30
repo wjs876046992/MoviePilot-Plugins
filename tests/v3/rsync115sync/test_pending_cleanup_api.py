@@ -26,7 +26,7 @@ import pytest
 
 def _load_cleanup():
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "cleanup.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "strm" / "cleanup.py"
         if p.is_file():
             spec = importlib.util.spec_from_file_location(
                 "_rsync115sync_cleanup_pending_test", p)

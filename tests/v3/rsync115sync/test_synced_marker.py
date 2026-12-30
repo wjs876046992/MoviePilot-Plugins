@@ -35,10 +35,10 @@ def _plugin(root):
     plugin._exclude_patterns = ""
     plugin._media_extensions = "mkv"
     plugin._strm_notified = False
-    plugin._ledger = module.store.Store(root / "ledger.sqlite3") \
+    plugin._ledger = module._store_mod.Store(root / "ledger.sqlite3") \
         if hasattr(module, "store") else None
     if plugin._ledger is None:
-        from app.plugins.rsync115sync.store import Store, STATUS_PENDING_VERIFY
+        from app.plugins.rsync115sync.core.store import Store, STATUS_PENDING_VERIFY
         plugin._ledger = Store(root / "ledger.sqlite3")
     plugin.save_data = lambda k, v: None
     return plugin, module

@@ -17,7 +17,7 @@ Tests for turning suspect keys into helper-side cloud directories.
 那些条目。这是最坏的结果，比直接拒绝执行更糟。
 """
 
-from app.plugins.rsync115sync import strm
+from app.plugins.rsync115sync.strm import strm
 
 
 def _pair(name="电视剧", src="/emby/TV", strm_dir="/media/strms/TV", pan_dir="/HomeTheater/TV"):

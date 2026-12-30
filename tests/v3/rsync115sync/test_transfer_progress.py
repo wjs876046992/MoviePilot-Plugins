@@ -22,7 +22,7 @@ import importlib
 
 import pytest
 
-from app.plugins.rsync115sync import progress
+from app.plugins.rsync115sync.sync import progress
 
 
 # ---- 真实样本（cat -A / od 抓取，非文档抄写）----

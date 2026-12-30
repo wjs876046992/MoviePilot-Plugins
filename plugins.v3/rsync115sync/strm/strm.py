@@ -102,7 +102,7 @@ def brief_target_of(key: str, pairs: List[Dict[str, Any]],
     复核并回「匹配到 N 条，请写得更具体」。这正是不用序号的关键区别：
     序号会**静默**指错对象，关键字只会被拒绝。
     """
-    from .paths import rel_path_of_key as _rel_path_of_key  # 同本模块其它处：延迟导入避免循环
+    from ..core.paths import rel_path_of_key as _rel_path_of_key  # 同本模块其它处：延迟导入避免循环
     rel = _rel_path_of_key(key, pairs)
     if rel is None:
         return None
@@ -198,7 +198,7 @@ def suspect_command_buttons(new_suspects: List[str], pairs: List[Dict[str, Any]]
     ⚠️ 按钮数量有上限：Telegram 单条消息的按钮总数与每行宽度都有限，
     因此与文字块共用 `limit`（默认取 `MAX_LOGGED_PATHS`）。
     """
-    from .constants import MAX_LOGGED_PATHS as _default_limit
+    from ..core.constants import MAX_LOGGED_PATHS as _default_limit
     cap = _default_limit if limit is None else limit
     shown = list(new_suspects[:max(0, cap)])
 
@@ -263,7 +263,7 @@ def expected_path(key: str, pairs: List[Dict[str, Any]]) -> Optional[str]:
     strm_dir configured. 规则：与整理后的文件同名、目录结构一致，仅扩展名换成 .strm
     （`A/B/剧名 S01E03.mkv` → `strm根/A/B/剧名 S01E03.strm`）。
     """
-    from .paths import pair_name as _pair_name
+    from ..core.paths import pair_name as _pair_name
     for pair in pairs:
         pn = _pair_name(pair)
         if not pn or not key.startswith(f"{pn}:"):
@@ -279,7 +279,7 @@ def expected_path(key: str, pairs: List[Dict[str, Any]]) -> Optional[str]:
 
 def source_root_of(key: str, pairs: List[Dict[str, Any]]) -> Optional[str]:
     """队列 key 所属映射的源端根目录；无法归属时返回 None。"""
-    from .paths import pair_name as _pair_name
+    from ..core.paths import pair_name as _pair_name
     for pair in pairs:
         pn = _pair_name(pair)
         if pn and key.startswith(f"{pn}:"):
@@ -485,7 +485,7 @@ def pan_dir_of(key: str, pairs: List[Dict[str, Any]]) -> Optional[str]:
     helper may not cover the directory at all, the field names are their internals,
     and the two trees are not required to be isomorphic.
     """
-    from .paths import pair_name as _pair_name
+    from ..core.paths import pair_name as _pair_name
     for pair in pairs:
         pn = _pair_name(pair)
         if pn and key.startswith(f"{pn}:"):
@@ -507,7 +507,7 @@ def gen_target_of_key(key: str, pairs: List[Dict[str, Any]]) -> Optional[str]:
     """
     # 用前缀匹配还原相对路径（任务名可含冒号，split(":", 1) 会切错）；
     # 无法归属时退回原 key —— 下方 pan_dir_of 同样会返回 None，最终结果一致。
-    from .paths import rel_path_of_key as _rel_path_of_key
+    from ..core.paths import rel_path_of_key as _rel_path_of_key
     rel = _rel_path_of_key(key, pairs) or key
     pan_root = pan_dir_of(key, pairs)
     if not pan_root:

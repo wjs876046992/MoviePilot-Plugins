@@ -31,7 +31,7 @@ _PLUGIN_DIR = os.path.join(_REPO, "plugins.v3", "rsync115sync")
 
 
 def _load_store():
-    path = os.path.join(_PLUGIN_DIR, "store.py")
+    path = os.path.join(_PLUGIN_DIR, "core", "store.py")
     spec = importlib.util.spec_from_file_location("_rsync_store_settle", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -59,26 +59,34 @@ def _load_strm_ops(store_mod):
         lg.logger = types.SimpleNamespace(
             info=lambda *a, **kw: None, debug=lambda *a, **kw: None,
             warning=lambda *a, **kw: None, error=lambda *a, **kw: None)
-    path = os.path.join(_PLUGIN_DIR, "strm_ops.py")
+    # 2026-12-30 重构后 strm_ops 位于 strm/ 子包，按 `..core` / `..cd2` 相对导入，
+    # fake 包必须镜像真实层级（core/ strm/ cd2/），否则相对导入解析失败。
+    path = os.path.join(_PLUGIN_DIR, "strm", "strm_ops.py")
     spec = importlib.util.spec_from_file_location("_rsync_strm_ops_settle", path)
     mod = importlib.util.module_from_spec(spec)
     mod.__package__ = "_rsync_strm_ops_settle"
     sys.modules["_rsync_strm_ops_settle"] = mod
-    # 相对导入的兄弟模块（constants / paths / store / strm / cd2）手工接上
-    def _load_sibling(name, alias):
-        p = os.path.join(_PLUGIN_DIR, f"{name}.py")
-        s = importlib.util.spec_from_file_location(f"_rsync_strm_ops_settle.{name}", p)
+    pkg = types.ModuleType("_rsync_strm_ops_settle")
+    pkg.__path__ = [os.path.join(_PLUGIN_DIR, "strm")]
+    sys.modules["_rsync_strm_ops_settle"] = pkg
+    for sub in ("core", "strm", "cd2"):
+        full = f"_rsync_strm_ops_settle.{sub}"
+        if full not in sys.modules:
+            m = types.ModuleType(full)
+            m.__path__ = [os.path.join(_PLUGIN_DIR, sub)]
+            sys.modules[full] = m
+    def _load_sibling(name, sub, alias):
+        p = os.path.join(_PLUGIN_DIR, sub, f"{name}.py")
+        s = importlib.util.spec_from_file_location(alias, p)
         m = importlib.util.module_from_spec(s)
-        m.__package__ = f"_rsync_strm_ops_settle"
-        sys.modules[f"_rsync_strm_ops_settle.{name}"] = m
         sys.modules[alias] = m
         s.loader.exec_module(m)
         return m
-    _load_sibling("constants", "_rsync_strm_ops_settle.constants")
-    _load_sibling("paths", "_rsync_strm_ops_settle.paths")
-    sys.modules["_rsync_strm_ops_settle.store"] = store_mod
-    _load_sibling("strm", "_rsync_strm_ops_settle.strm")
-    _load_sibling("cd2", "_rsync_strm_ops_settle.cd2")
+    _load_sibling("constants", "core", "_rsync_strm_ops_settle.core.constants")
+    _load_sibling("paths", "core", "_rsync_strm_ops_settle.core.paths")
+    sys.modules["_rsync_strm_ops_settle.core.store"] = store_mod
+    _load_sibling("strm", "strm", "_rsync_strm_ops_settle.strm.strm")
+    _load_sibling("cd2", "cd2", "_rsync_strm_ops_settle.cd2.cd2")
     spec.loader.exec_module(mod)
     return mod
 

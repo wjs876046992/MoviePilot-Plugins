@@ -52,7 +52,7 @@ def _src(name: str) -> str:
 def test_retransfer_implementation_exists_once():
     """删除动作的实现只能有一处 —— `_retransfer_keys`。"""
     hits = []
-    for f in _plugin_dir().glob("*.py"):
+    for f in _plugin_dir().rglob("*.py"):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef) and node.name == "_retransfer_keys":
@@ -68,8 +68,8 @@ def test_both_entry_points_delegate_to_the_shared_implementation():
     （预检、失败处置、反馈都可能不同），而分叉正是本缺陷。
     """
     for fname, funcs in (
-        ("commands.py", ["_dispatch_command"]),
-        ("strm_ops.py", ["_api_strm_retry"]),
+        ("ops/commands.py", ["_dispatch_command"]),
+        ("strm/strm_ops.py", ["_api_strm_retry"]),
     ):
         src = _src(fname)
         tree = ast.parse(src)
@@ -100,7 +100,7 @@ def test_shared_implementation_runs_the_preflight_before_deleting():
     按文本 `index()` 会命中注释里的那一处，得出错误结论
     —— 这正是「测试用文本匹配代替结构检查」的典型失效。
     """
-    src = _src("strm_ops.py")
+    src = _src("strm/strm_ops.py")
     tree = ast.parse(src)
     func = None
     for node in ast.walk(tree):
@@ -132,7 +132,7 @@ def test_chat_entry_points_pass_the_feedback_channel():
     `_post_reply` 在 event 为空时直接 return，所以不传 = 全程静默：
     用户只看到发起时那一句，之后毫无音讯（实测过的「似乎没有重传」）。
     """
-    cmd_src = _src("commands.py")
+    cmd_src = _src("ops/commands.py")
     tree = ast.parse(cmd_src)
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name in (

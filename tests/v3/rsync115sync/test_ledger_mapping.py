@@ -21,7 +21,7 @@ import pytest
 def _load_store_module():
     """有宿主走 app.plugins 命名空间；无宿主（--noconftest）按文件路径加载纯模块。"""
     try:
-        return importlib.import_module("app.plugins.rsync115sync.store")
+        return importlib.import_module("app.plugins.rsync115sync.core.store")
     except Exception:
         for parent in Path(__file__).resolve().parents:
             cand = parent / "plugins.v3" / "rsync115sync" / "store.py"

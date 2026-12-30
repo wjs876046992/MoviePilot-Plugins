@@ -18,12 +18,12 @@ from pathlib import Path
 def _plugin_dir():
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "plugins.v3" / "rsync115sync"
-        if (candidate / "cd2.py").is_file():
+        if (candidate / "cd2" / "cd2.py").is_file():
             return candidate
     raise RuntimeError("rsync115sync 源码目录未找到")
 
 
-sys.path.insert(0, str(_plugin_dir()))
+sys.path.insert(0, str(_plugin_dir() / "core"))
 
 
 def _constants():
@@ -75,14 +75,14 @@ def test_normalize_generator_falls_back_to_p115():
 
 def test_arm_watch_returns_zero_when_check_disabled():
     """交叉验证关闭时 _strm_arm_watch 不登记观察、直接结清 done。"""
-    body = _func_src("strm_ops.py", "_strm_arm_watch")
+    body = _func_src("strm/strm_ops.py", "_strm_arm_watch")
     assert "STATUS_DONE" in body
     assert "if not getattr(self, \"_strm_check_enabled\", True):" in body
 
 
 def test_arm_watch_disabled_path_does_not_reference_helper():
     """关闭分支不能碰助手（保住 test_helper_dependency_boundary 的边界）。"""
-    body = _func_src("strm_ops.py", "_strm_arm_watch")
+    body = _func_src("strm/strm_ops.py", "_strm_arm_watch")
     # 只看禁用分支的代码体：从该分支起点到原循环体起点之间
     branch = body[body.index('if not getattr(self, "_strm_check_enabled", True):'):]
     branch = branch[:branch.index("armed = 0")]
@@ -92,33 +92,33 @@ def test_arm_watch_disabled_path_does_not_reference_helper():
 
 
 def test_strm_helper_ready_rejects_external_mode():
-    body = _func_src("strm_ops.py", "_strm_helper_ready")
+    body = _func_src("strm/strm_ops.py", "_strm_helper_ready")
     assert '_strm_generator' in body
     assert "外部工具生成 strm" in body
 
 
 def test_helper_health_skips_external_mode():
-    body = _func_src("strm_ops.py", "_helper_health")
+    body = _func_src("strm/strm_ops.py", "_helper_health")
     assert 'getattr(self, "_strm_generator"' in body
     assert '!= "p115"' in body
 
 
 def test_helper_health_check_short_circuits_external_mode():
-    body = _func_src("strm_ops.py", "_helper_health_check")
+    body = _func_src("strm/strm_ops.py", "_helper_health_check")
     assert '_strm_generator' in body
 
 
 def test_strm_generate_endpoint_rejects_external_mode():
-    body = _func_src("strm_ops.py", "_api_strm_generate")
+    body = _func_src("strm/strm_ops.py", "_api_strm_generate")
     assert '_strm_generator' in body
     assert "不使用 P115StrmHelper 补生成" in body
 
 
 def test_retire_watch_if_disabled_method_exists():
     """关闭开关时把遗留观察条目结清为 done（不留在 pending_verify）。"""
-    src = open(_plugin_dir() / "strm_ops.py", encoding="utf-8").read()
+    src = open(_plugin_dir() / "strm" / "strm_ops.py", encoding="utf-8").read()
     assert "def _retire_strm_watch_if_disabled" in src
-    assert "STATUS_DONE" in _func_src("strm_ops.py", "_retire_strm_watch_if_disabled")
+    assert "STATUS_DONE" in _func_src("strm/strm_ops.py", "_retire_strm_watch_if_disabled")
 
 
 # ---------------------------------------------------------------------------

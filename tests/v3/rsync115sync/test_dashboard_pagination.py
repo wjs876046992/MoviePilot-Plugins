@@ -280,7 +280,7 @@ def test_ingest_gate_still_logs_the_first_drop():
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
     # 阶段 2 拆分后入库闸门在 ingest.py
-    py = open(os.path.join(root, "plugins.v3", "rsync115sync", "ingest.py"),
+    py = open(os.path.join(root, "plugins.v3", "rsync115sync", "sync", "ingest.py"),
               encoding="utf-8").read()
     assert "扩展名未纳入同步白名单，跳过" in py, "闸门的 info 日志被一起删了"
 

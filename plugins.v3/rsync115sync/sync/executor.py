@@ -18,9 +18,9 @@ from app.sdk.logging import logger
 
 from . import settle as _settle
 from .runner import RsyncRunner
-from .. import progress as _progress
-from .. import store as _store_mod
-from ..paths import (
+from . import progress as _progress
+from ..core import store as _store_mod
+from ..core.paths import (
     force_problem_rel_paths as _force_problem_rel_paths,
     is_junk_file_name as _is_junk_file_name,
     merge_force_anomalies as _merge_force_anomalies,

@@ -121,7 +121,7 @@ def test_retry_endpoint_has_no_force_channel():
     文本匹配会把这段必要的说明当成复活 —— 这正是我前几轮反复踩到的
     假红形态（"grep 到了自己写的解释"）。
     """
-    node = _find_function(os.path.join(_PKG, "strm_ops.py"), "_api_strm_retry")
+    node = _find_function(os.path.join(_PKG, "strm", "strm_ops.py"), "_api_strm_retry")
     assert node is not None, "_api_strm_retry 不见了"
 
     used = {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
@@ -150,7 +150,7 @@ def test_no_status_value_without_a_writer():
     判据：每个状态名都要在**别处**被当成值用（写进 `upsert` / 传入
     `LedgerMapping`），只在 `store.py` 自己的常量表里出现不算。
     """
-    from app.plugins.rsync115sync.store import ALL_STATUSES
+    from app.plugins.rsync115sync.core.store import ALL_STATUSES
 
     pkg = os.path.dirname(_PKG)
     users = ""
@@ -161,7 +161,7 @@ def test_no_status_value_without_a_writer():
             if not name.endswith(".py"):
                 continue
             path = os.path.join(root, name)
-            if path == os.path.join(_PKG, "store.py"):
+            if path == os.path.join(_PKG, "core", "store.py"):
                 continue              # 定义处不算使用者
             users += open(path, encoding="utf-8").read()
 
@@ -215,7 +215,7 @@ def test_generate_hint_does_not_promise_the_removed_verdict():
     import os
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm_ops.py")
+    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm", "strm_ops.py")
     tree = ast.parse(open(path, encoding="utf-8").read(), path)
 
     node = next((n for n in ast.walk(tree)
@@ -247,7 +247,7 @@ def test_retry_path_has_no_second_confirmation_prompt():
     import os
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm_ops.py")
+    path = os.path.join(root, "plugins.v3", "rsync115sync", "strm", "strm_ops.py")
     tree = ast.parse(open(path, encoding="utf-8").read(), path)
 
     node = next((n for n in ast.walk(tree)

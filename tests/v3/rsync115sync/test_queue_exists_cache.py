@@ -42,19 +42,27 @@ def _load_sync_ops():
             info=lambda *a, **kw: None, debug=lambda *a, **kw: None,
             warning=lambda *a, **kw: None, error=lambda *a, **kw: None)
 
+    # 2026-12-30 重构后 sync_ops 位于 sync/ 子包且按 `..core` 相对导入，
+    # 因此 fake 包必须镜像真实层级（core/ sync/ 两个子包路径），否则相对导入解析失败。
     pkg = types.ModuleType(_PKG)
     pkg.__path__ = [_PLUGIN_DIR]
     sys.modules[_PKG] = pkg
-    for name in ("paths", "sync_ops"):
-        full = f"{_PKG}.{name}"
+    for sub in ("core", "sync"):
+        full = f"{_PKG}.{sub}"
+        if full not in sys.modules:
+            m = types.ModuleType(full)
+            m.__path__ = [os.path.join(_PLUGIN_DIR, sub)]
+            sys.modules[full] = m
+    for name, sub in (("constants", "core"), ("paths", "core"), ("sync_ops", "sync")):
+        full = f"{_PKG}.{sub}.{name}"
         if full in sys.modules:
             continue
         spec = importlib.util.spec_from_file_location(
-            full, os.path.join(_PLUGIN_DIR, f"{name}.py"))
+            full, os.path.join(_PLUGIN_DIR, sub, f"{name}.py"))
         mod = importlib.util.module_from_spec(spec)
         sys.modules[full] = mod
         spec.loader.exec_module(mod)
-    return sys.modules[f"{_PKG}.sync_ops"]
+    return sys.modules[f"{_PKG}.sync.sync_ops"]
 
 
 sync_ops = _load_sync_ops()

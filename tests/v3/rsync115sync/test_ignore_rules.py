@@ -8,7 +8,7 @@ fail-safe direction matters: ambiguous input must mean "not ignored".
 
 import pytest
 
-from app.plugins.rsync115sync import ignore
+from app.plugins.rsync115sync.core import ignore
 
 
 def _rule(text, match="contains"):

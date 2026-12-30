@@ -59,7 +59,7 @@ def _init_py() -> str:
 def _ingest_py() -> str:
     """阶段 2 拆分后源端扫描/冷却基准位于 ingest.py。"""
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "ingest.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "sync" / "ingest.py"
         if p.is_file():
             return p.read_text(encoding="utf-8")
     pytest.skip("ingest.py 未找到")

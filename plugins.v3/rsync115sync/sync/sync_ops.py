@@ -14,11 +14,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.sdk.logging import logger
 
-from .constants import QUEUE_EXISTS_CACHE_TTL as _QUEUE_EXISTS_CACHE_TTL
-from .paths import excluded_dir_names as _excluded_dir_names
-from .paths import is_junk_file_name as _is_junk_file_name
-from .paths import pair_name as _pair_name
-from .paths import valid_extension as _valid_extension
+from ..core.constants import QUEUE_EXISTS_CACHE_TTL as _QUEUE_EXISTS_CACHE_TTL
+from ..core.paths import excluded_dir_names as _excluded_dir_names
+from ..core.paths import is_junk_file_name as _is_junk_file_name
+from ..core.paths import pair_name as _pair_name
+from ..core.paths import valid_extension as _valid_extension
 
 
 class SyncOpsMixin:

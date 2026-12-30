@@ -1333,7 +1333,7 @@ def test_emby_shape_item_path_and_json_object_are_deduped(tmp_path):
     合并两处来源（见 extract_paths 的说明）后必须去重 —— 否则同一个文件会被
     当成两条独立路径去重失败，`added` 计数虚高一倍，用户据此误判发送端在重复推送。
     """
-    from app.plugins.rsync115sync import webhook as wh
+    from app.plugins.rsync115sync.sync import webhook as wh
 
     src = tmp_path / "TV"
     path = _media(str(src))

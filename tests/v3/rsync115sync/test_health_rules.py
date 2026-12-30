@@ -13,7 +13,7 @@ import pytest
 
 def _load_health():
     for parent in Path(__file__).resolve().parents:
-        p = parent / "plugins.v3" / "rsync115sync" / "health.py"
+        p = parent / "plugins.v3" / "rsync115sync" / "core" / "health.py"
         if p.is_file():
             spec = importlib.util.spec_from_file_location("_rsync115sync_health_test", p)
             mod = importlib.util.module_from_spec(spec)

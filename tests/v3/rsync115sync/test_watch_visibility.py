@@ -20,7 +20,7 @@ import time
 
 def _plugin(root, *, watch=None, gen_requested=None):
     module = importlib.import_module("app.plugins.rsync115sync")
-    store = importlib.import_module("app.plugins.rsync115sync.store")
+    store = importlib.import_module("app.plugins.rsync115sync.core.store")
     src = os.path.join(root, "src")
     os.makedirs(src, exist_ok=True)
     for name in ("a.mkv", "b.mkv"):
