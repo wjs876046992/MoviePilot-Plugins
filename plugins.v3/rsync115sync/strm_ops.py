@@ -2381,6 +2381,23 @@ class StrmOpsMixin:
         # 保证「发出去的是什么」与「认为覆盖了什么」不可能分叉。
         sent_set = set(sent_dirs)
         matched = [k for k in allowed if _strm.gen_target_of_key(k, self._sync_pairs) in sent_set]
+        # 助手按目录遍历（见 strm.gen_targets_for_suspects）：发出去的目录下其余
+        # 疑似条目同样被这次生成覆盖，必须一并移回观察期并重新计时。否则它们仍
+        # 留在疑似清单里，用户会以为没处理到，宽限窗口也不会重置。
+        # 只收进可观察且未忽略的条目，避免把历史非视频脏数据带进观察期。
+        matched_set = set(matched)
+        same_dir_extra = 0
+        for key in list(self._strm_suspects.keys()):
+            if key in matched_set:
+                continue
+            if _strm.gen_target_of_key(key, self._sync_pairs) not in sent_set:
+                continue
+            watchable, _skip_code, _skip_text = self._strm_watchable(key)
+            if not watchable or self._is_ignored(key):
+                continue
+            matched.append(key)
+            matched_set.add(key)
+            same_dir_extra += 1
 
         # 只有**确实发过命令**的条目才允许离场。
         #
@@ -2414,6 +2431,9 @@ class StrmOpsMixin:
                f"已移回观察期。\n"
                f"{_strm.REGRACE_HOURS:g} 小时内出现即自动解除；仍无则点「检查结果」或"
                f"「删旧重传」——.strm 不出现就是「没有真正上传成功」的判据。")
+        if same_dir_extra:
+            msg += (f"\n同目录另有 {same_dir_extra} 个疑似条目也已被这次目录遍历覆盖，"
+                    f"一并移回观察期。")
         if unmatched:
             msg += (f"\n\n⚠️ 另有 {len(unmatched)} 个文件本次未处理"
                     f"（所属映射未配置「网盘目录」），它们仍留在疑似清单中。")

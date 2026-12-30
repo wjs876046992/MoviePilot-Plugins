@@ -6135,3 +6135,12 @@ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持�
 - **事件流**：`retire` 不再删除该 key 历史，改为补写 `done`；清理成功写 `cleaned`；`_add_ignore_rule` 单点写 `ignore`（避免两端点重复）；`_note` 给 fail 事件带 reason detail。保留改为「每 key 20 条 + 30 天窗口」（`prune_events`，新增 `idx_events_at`），`_scheduled_sync` 每 24h 节流裁剪。`recent_events` 按主键倒序键集分页。
 - **看板**：五段流转条（已完成不可点击）、自检摘要卡、异常汇总区（全正常不渲染）；`tabStateQuery` 统一 `fetchTabItems`/`goToPage` 的 state 计算并清空未请求分页桶；failed 三子块 v-if 叠加过滤条件；手动点 Tab 清空过滤。`最近动态` 只读列表首屏 20 条、加载更多、动作中文标签，不参与 5s 轮询重置。
 - **存量缺陷**：`Page.vue` 补传扫描改 POST；`/status` 增 `enabled`/`listen_transfer`；Webhook 可见性增 rejected/unrecognized/route_failed 并加 `webhookIssueActive`（总开关与 webhook 闸门开启时才告警）；补显 `cd2_backoff_remaining`。
+
+
+---
+
+## 疑似列表同目录条目随补生成一并进入观察期（2026-12-30）
+
+- **问题**：疑似清单里同一目录的多集剧集，对其中一条点「尝试生成 strm」时助手会按目录遍历整个目录（`gen_targets_for_suspects` 按目录去重），但后端此前只把请求里显式传入的 key 移回观察期；同目录其余疑似条目仍留在疑似清单，看起来像没处理到，且宽限计时不会重置。
+- **做法**：发送成功后按实际发出的目录反查 `_strm_suspects` 中所有命中目录的条目（仅可观察且未忽略），与请求命中的条目一并写入 `strm_gen_requested` 并 `_rearm_after_gen_request`；返回消息补充「同目录另有 N 个疑似条目一并移回观察期」。
+- **测试**：`tests/v3/rsync115sync/test_strm_generate.py::test_same_directory_suspects_are_rearmed_together`。

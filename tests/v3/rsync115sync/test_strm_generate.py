@@ -281,6 +281,34 @@ def test_same_directory_files_share_one_command(monkeypatch, tmp_path):
     assert plugin._strm_suspects == {}
 
 
+def test_same_directory_suspects_are_rearmed_together(monkeypatch, tmp_path):
+    """只点同目录的一个条目，同目录其余疑似条目也应一并进入观察期。
+
+    助手按目录遍历（一条命令覆盖整个目录），其余条目若留在疑似清单会让人以为
+    没处理到；它们同样需要以请求时刻重新计时，避免宽限窗口错位。
+    """
+    module = importlib.import_module("app.plugins.rsync115sync")
+    keys = [f"电视剧:剧A/Season 01/E0{i}.mkv" for i in range(1, 4)]
+    other = "电视剧:剧B/Season 01/E01.mkv"
+    plugin = _plugin(str(tmp_path), conf={
+        **{k: {"ts": time.time(), "origin": "scan"} for k in keys},
+        other: {"ts": time.time(), "origin": "scan"},
+    })
+    plugin.systemconfig = _stub_helper(monkeypatch, module)
+    sent = _sent(monkeypatch, module)
+
+    res = plugin._api_strm_generate({"keys": [keys[0]]})
+
+    assert res["success"] is True
+    assert len(sent) == 1, "同目录只发一条命令"
+    assert res["data"]["requested"] == 3
+    assert all(k in plugin._strm_watch for k in keys), "同目录疑似条目应一并进入观察期"
+    assert all(k in plugin._strm_gen_requested for k in keys)
+    assert other in plugin._strm_suspects, "其它目录的疑似条目不受影响"
+    assert other not in plugin._strm_watch
+    assert "同目录另有 2 个" in res["message"]
+
+
 def test_entry_stays_when_command_send_fails(monkeypatch, tmp_path):
     """
     命令**发送失败**时条目不得离开疑似清单。
