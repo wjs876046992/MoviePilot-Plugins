@@ -83,6 +83,7 @@ Naming/identity rules (all three must agree):
 - Index key in `package.v3.json` is the **class name** (`Foo`), not the directory name
 - `plugin_version` (in the class), the index `version`, and the newest `history` entry must match
 - `history` is newest-first, semantic-version descending
+- Plugin icons live in the repository root `icons/`
 
 A Vue-mode plugin has **two more** version fields, and they are checked far more weakly than the
 three above: its own `package.json` `version` and the version chip hardcoded in `Config.vue`. Bump
@@ -183,6 +184,11 @@ uv run --with pytest pytest \
 
 # Check V3 dependency manifest static constraints (requires packaging; see known caveats below)
 uv run --with pytest --with packaging pytest tests/ci/test_v3_dependency_manifests.py --noconftest -q
+
+# Isolated V3 dependency install gate without CI (platforms: linux-x64, linux-arm64,
+# windows-x64, macos-x64, macos-arm64; add --abi cp314t for free-threaded)
+uv run --no-project --python 3.14 python scripts/check_v3_dependency_install.py \
+  --platform linux-x64
 ```
 
 This is how pure-logic guards (template/source assertions, event-registration contracts, button
@@ -547,3 +553,6 @@ when extracting a Vue scoped hash from built CSS, exclude comment text — the f
 - `docs/FAQ.md` + `docs/faq/` — one doc per extension scenario (commands, services, dashboards, agents)
 - `tests/README.md` — test infrastructure details
 - `docs/Development_Log.md` — narrative log of significant plugin changes
+
+编写或更新插件自带 `README.md` 时必须回读源码，确保配置项中文名、表单默认值及可选枚举与
+`get_form` 完全一致；正文不暴露源码行号或内部方法名。
