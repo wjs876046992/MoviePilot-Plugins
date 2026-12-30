@@ -351,3 +351,11 @@ baseline 生成之前完成 —— 否则统一表的内容会被算进 `isDirty
 - 背景：`p115client==0.0.9.7.8.3` 的 `tool/iterdir.py` 仍 `from concurrenttools import run_as_thread`，而 `python-concurrenttools` **0.2.3 起移除了 `run_as_thread`**（改名 `run_in_thread`）；`python-download 0.0.4.2` 又要求 `python-concurrenttools>=0.2.3`。新镜像 venv 预装 0.2.3.1 + 0.0.4.2，导致插件加载失败（`cannot import name 'run_as_thread'`）。
 - 方案：`pyproject.toml` 显式钉住 `python-concurrenttools==0.1.9` 与 `python-download==0.0.4.1`（两者必须成对），依赖插件自带 `wheels/` 里的同名离线 wheel。宿主启动时 `find_missing()` 会发现已装版本不满足清单约束并自动安装，安装时自动把插件 `wheels/` 目录加入 `--find-links`；启动安装发生在插件导入前，无需额外重启。注意宿主安装策略无离线兜底，网络/代理不可用时仍会安装失败。
 - **⚠️ 未来检查项**：未来 `P115StrmHelper` 升级（尤其 `p115client` 升到 `0.0.9.8.x` 起已改用 `run_in_thread`，或上游更新自带 wheels）时，**必须检查是否还需要强制指定这两个版本**；不再需要时删除 `pyproject.toml` 里的两行钉版与注释、更新 `tests/v3/p115strmhelper/test_dependency_manifest.py` 的钉版用例，并删除 `docs/Development_Log.md` 的对应遗留项。
+  - **已于 2026-12-31 完成**：`p115client` 升到 `0.0.9.8.8.4` 后两行钉版已删除，详见下节。
+
+### 2026-12-31：升级 p115client 到 0.0.9.8.8.4，移除临时钉版（正式版 3.5.1）
+
+- 背景：2026-12-30 两次线上加载失败（`cannot import name 'run_as_thread'`）的根因是 `p115client==0.0.9.7.8.3` 仍调用 `concurrenttools.run_as_thread`；临时钉版（0.1.9 / 0.0.4.1）只是 alpha，容器更新从旧备份还原插件后再次丢失。`p115client 0.0.9.8.x` 起改用 `run_in_thread`，升级依赖可从根上消除问题。
+- 做法：`pyproject.toml` 升级 `p115client==0.0.9.8.8.4`，删除 `python-concurrenttools==0.1.9` / `python-download==0.0.4.1` 两行钉版与注释；`wheels/` 替换 `p115client` 及对应依赖 wheel（新增 `magnet2torrent`、`p115ecdhcipher`、`p115rsacipher`、`torrent_tool`，更新 `python_concurrenttools` 0.2.3.1、`python_download` 0.0.4.2、`python_asynctools` 0.2.3.1、`python_iterutils` 0.3.3、`python_httpfile` 0.0.6.6、`ed2k` 0.0.3、`urllib3_future_request` 0.0.2.1；移除不再被依赖的 `id2dirnode`）；`test_dependency_manifest.py` 钉版用例改为断言不再声明两项钉版且 `p115client >= 0.0.9.8`。
+- 兼容性核对：插件用到的 `p115client` 模块与符号（`P115Client`、`check_response`、`tool.life`/`iterdir`/`fs_files`/`attr`/`iter_nodes`/`clouddownload`、`util`、`type`、`const`、`exception`）在新版均存在；新版移除的 `P115Client.fs_files_*`、`dir_getid` 等接口未被插件使用；函数签名变化均为新增可选参数。已在 Python 3.14 临时环境实测安装并导入通过。
+- 版本：按用户确认升为正式版 `3.5.1`（`plugin_version`、`version.py`、`package.json`、索引 `version` + `history.v3.5.1`），发布市场并同步 NAS `local_plugins` 验证。

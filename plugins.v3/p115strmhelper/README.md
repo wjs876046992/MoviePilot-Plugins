@@ -52,15 +52,16 @@
 
 - `full_strm_sync`、`share_strm_scan`、`txt_tree_storage`：Rust 扩展，未发布到 PyPI，
   只以 `wheels/` 内的 cp314 wheel 形式提供。
-- `p115client==0.0.9.7.8.3`：该版本已改用 `thread_conmap` / `async_conmap`
-  （旧版用的 `threadpool_map` / `taskgroup_map` 在 `python-concurrenttools` 0.1.9 里被改名移除），
-  其元数据自带 `Requires-Dist: python-concurrenttools (>=0.1.9)`，因此**不再需要**在本清单里
-  锁定 `python-concurrenttools`；本清单也不再显式声明它。
+- `p115client==0.0.9.8.8.4`：0.0.9.8.x 起改用 `concurrenttools.run_in_thread`
+  （旧版 `0.0.9.7.8.3` 仍用 `run_as_thread`，该函数在 `python-concurrenttools` 0.2.3 起被移除）；
+  其元数据自带 `Requires-Dist: python-concurrenttools (>=0.2.3.1)` 与
+  `python-download (>=0.0.4.2)`，本清单不再显式声明这两项（也不再需要临时钉版）。
 
 > [!IMPORTANT]
 > 升级 `p115client` 时留意 `python-concurrenttools` 的 API 断代：`<0.0.9.7.2` 依赖
-> `threadpool_map` / `taskgroup_map`，只有旧的 `python-concurrenttools==0.1.8` 提供；
-> `>=0.0.9.7.2` 依赖 `thread_conmap` / `async_conmap`，需要 `>=0.1.9`。两者不可混用，
+> `threadpool_map` / `taskgroup_map`（`python-concurrenttools==0.1.8`）；
+> `0.0.9.7.2`–`0.0.9.7.x` 依赖 `thread_conmap` / `async_conmap`（需要 `>=0.1.9`）；
+> `>=0.0.9.8` 改用 `run_in_thread`（需要 `>=0.2.3.1`）。三者不可混用，
 > 混用表现为 `p115client` 导入即失败、插件加载失败（`load_failed`）。
 > 改动后请重新检查 `wheels/` 是否仍匹配当前 Python 版本。
 

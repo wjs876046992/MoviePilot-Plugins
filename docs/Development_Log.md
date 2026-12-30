@@ -6,6 +6,7 @@
 
 ## 目录（按日期倒序）
 
+- 2026-12-31（P115StrmHelper v3.5.1：升级 p115client 到 0.0.9.8.8.4，移除临时钉版）
 - 2026-12-29（上游同步合并、brushflow v6.5.1 发版与 NAS 部署流程定稿）
 - 2026-12-26（Rsync115Sync v1.1.4 正式发布）
 
@@ -38,6 +39,17 @@
 - 2026-11-08
 - 2026-11-05
 - 2026-09-14
+
+---
+
+## 2026-12-31（P115StrmHelper v3.5.1：升级 p115client 到 0.0.9.8.8.4，移除临时钉版）
+
+**涉及插件：** P115StrmHelper（v3.5.1，正式版发市场并部署 NAS）
+
+- **根因收尾**：`p115client==0.0.9.7.8.3` 仍调用 `concurrenttools.run_as_thread`，而 `python-concurrenttools` 0.2.3 起已移除该函数；2026-12-30 的临时钉版（`python-concurrenttools==0.1.9` + `python-download==0.0.4.1`）只是 alpha，容器更新从旧插件备份恢复后再次丢失并复现加载失败。
+- **升级**：`plugins.v3/p115strmhelper/pyproject.toml` 升级 `p115client==0.0.9.8.8.4`（0.0.9.8.x 起改用 `run_in_thread`），删除两行临时钉版与注释；`wheels/` 同步替换 `p115client` 与相关依赖 wheel（新增 `magnet2torrent`、`p115ecdhcipher`、`p115rsacipher`、`torrent_tool`，更新 `python_concurrenttools 0.2.3.1`、`python_download 0.0.4.2` 等）；`tests/v3/p115strmhelper/test_dependency_manifest.py` 钉版断言改为「不再声明两项钉版 + `p115client >= 0.0.9.8`」。
+- **兼容性**：插件用到的 `p115client` 符号在新版均存在，未使用新版移除的接口；Python 3.14 环境实测安装导入通过。
+- **版本**：正式版 `3.5.1`（`plugin_version`、`version.py`、`package.json`、索引 `version` + `history.v3.5.1`），发市场并部署 NAS 验证。
 
 ---
 
@@ -78,7 +90,7 @@
 ### 遗留
 
 - NAS 上 UpdateWeChatIp（2.0.3）与 EpisodeFill（1.2.0）为市场安装副本，release 已发布（v2.0.4 / v1.5.0），需市场 UI 各点一次更新。
-- P115StrmHelper 与 `python-concurrenttools >= 0.2.3` 不兼容（`run_as_thread` 被移除，插件仍锁 `p115client==0.0.9.7.8.3`）；已在插件 `pyproject.toml` 临时钉版 `python-concurrenttools==0.1.9` + `python-download==0.0.4.1`（宿主启动自动安装）。**待上游 P115StrmHelper 升级 p115client 依赖后，必须检查是否还需要强制指定版本，不再需要时删除本条并移除清单钉版与对应测试。**
+- ~~P115StrmHelper 与 `python-concurrenttools >= 0.2.3` 不兼容~~（2026-12-31 已解决：升级 `p115client` 到 `0.0.9.8.8.4` 并移除临时钉版，见 2026-12-31 条目）。
 
 ---
 
