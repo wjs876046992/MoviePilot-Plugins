@@ -67,18 +67,18 @@
   `P115StrmHelper 3.5.0` 锁定的 `p115client==0.0.9.7.8.3` 在 `p115client/tool/iterdir.py` 里仍是 `from concurrenttools import run_as_thread, conmap`；
   插件自带离线 wheels 配套的正是 `python_concurrenttools-0.1.9` + `python_download-0.0.4.1`。
   新镜像 venv 预装的是 `python-concurrenttools 0.2.3.1` + `python_download 0.0.4.2`；新镜像首次启动时 13 个缺失依赖批量安装因网络/代理超时失败，之后重启宿主判定「等待依赖=0」不再重试，版本错配留存。
-- **当前修复（容器内，可逆）**：
-  1. 用插件自带 wheel 离线装回匹配版本（无需网络）：
+- **修复**：
+  1. **插件清单显式钉版（已实施）**：`plugins.v3/p115strmhelper/pyproject.toml` 的 `dependencies` 增加 `python-concurrenttools==0.1.9`、`python-download==0.0.4.1`（必须成对：`python-download 0.0.4.2` 要求 `python-concurrenttools>=0.2.3`）。宿主启动时 `find_missing()` 会发现已装版本不满足清单约束并自动安装，安装自动带插件 `wheels/` 目录 `--find-links`；启动安装发生在插件导入前，无需额外重启。注意宿主安装策略无离线兜底，网络/代理不可用时仍会安装失败。
+  2. **容器内临时修复（已验证）**：用插件自带 wheel 离线装回匹配版本：
      `uv pip install --python /opt/venv/bin/python3 --offline --no-index --find-links /app/app/plugins/p115strmhelper/wheels python-concurrenttools==0.1.9 python-download==0.0.4.1`
-  2. 先 `touch /app/app/plugins/p115strmhelper/__init__.py` 热重载——**无效**：后端进程 `sys.modules` 已缓存旧 `concurrenttools`（0.2.3.1），插件重载不会重载第三方库。
-  3. `docker restart mp3` 后生效：`加载插件：P115StrmHelper 版本：3.5.0` 正常。
-  - 注意：修复位于容器可写层，`docker restart` 保留；`docker compose up` 重建容器（换新镜像）会回到镜像自带 0.2.3.1，需重做上述步骤或走市场 UI 更新插件触发依赖安装（需网络/代理可用）。
-- **作者侧兼容现状**：`p115client` 新版本（0.0.9.8.7.3 起）已改用 `run_in_thread`；待上游 `P115StrmHelper` 升级 `p115client` 依赖（或更新自带 wheels 为 concurrenttools 0.2.3+ 配套版本）后，可移除本条与容器内手工修复。
+     先 `touch /app/app/plugins/p115strmhelper/__init__.py` 热重载——**无效**：后端进程 `sys.modules` 已缓存旧 `concurrenttools`（0.2.3.1），插件重载不会重载第三方库；`docker restart mp3` 后生效：`加载插件：P115StrmHelper 版本：3.5.0` 正常。
+  - 注意：容器内修复位于容器可写层，`docker restart` 保留；`docker compose up` 重建容器（换新镜像）会回到镜像自带 0.2.3.1，需依赖插件清单钉版自动安装（或重做上述步骤）。
+- **作者侧兼容现状**：`p115client` 新版本（0.0.9.8.7.3 起）已改用 `run_in_thread`；待上游 `P115StrmHelper` 升级 `p115client` 依赖（或更新自带 wheels 为 concurrenttools 0.2.3+ 配套版本）后，**必须检查是否还需要强制指定版本**，不再需要时移除清单钉版两行、对应测试用例、`DEVELOPMENT.md` 说明及本条记录。
 
 ### 遗留
 
 - NAS 上 UpdateWeChatIp（2.0.3）与 EpisodeFill（1.2.0）为市场安装副本，release 已发布（v2.0.4 / v1.5.0），需市场 UI 各点一次更新。
-- P115StrmHelper 与 `python-concurrenttools >= 0.2.3` 不兼容（`run_as_thread` 被移除，插件仍锁 `p115client==0.0.9.7.8.3`）；NAS 已用插件自带 wheel 离线降级 `python-concurrenttools==0.1.9` + `python-download==0.0.4.1` 临时修复。**待上游 P115StrmHelper 升级 p115client 依赖后删除本条并移除临时修复。**
+- P115StrmHelper 与 `python-concurrenttools >= 0.2.3` 不兼容（`run_as_thread` 被移除，插件仍锁 `p115client==0.0.9.7.8.3`）；已在插件 `pyproject.toml` 临时钉版 `python-concurrenttools==0.1.9` + `python-download==0.0.4.1`（宿主启动自动安装）。**待上游 P115StrmHelper 升级 p115client 依赖后，必须检查是否还需要强制指定版本，不再需要时删除本条并移除清单钉版与对应测试。**
 
 ---
 

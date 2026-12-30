@@ -12,7 +12,9 @@
 
 这些用例锁住随之而来的清单约束：
 1. ``p115client`` 精确锁定，且落在支持新 concurrenttools API 的版本线上；
-2. 清单不再显式声明 ``python-concurrenttools``（避免与 p115client 自带的约束打架）；
+2. ``python-concurrenttools`` / ``python-download`` 临时钉回 0.1.9 / 0.0.4.1
+   （p115client 0.0.9.7.8.3 仍用 concurrenttools.run_as_thread，而 0.2.3 起已移除；
+   未来升级 p115client 到 0.0.9.8.x 后需重新检查并移除这两条钉版）；
 3. 未发布到 PyPI 的三个 Rust 扩展必须有本地 wheel 来源声明；
 4. 本地 wheel 目录真实存在且包含清单引用的文件。
 """
@@ -54,11 +56,21 @@ def test_p115client_is_pinned_exactly(manifest):
     )
 
 
-def test_concurrenttools_is_not_pinned_manually(manifest):
-    """p115client 的元数据已声明 python-concurrenttools>=0.1.9，清单不应再重复锁定。"""
-    assert _dependency(manifest, "python-concurrenttools") is None, (
-        "清单不应再声明 python-concurrenttools：p115client 自带 Requires-Dist 约束，"
-        "重复声明会与上游版本线脱节"
+def test_concurrenttools_is_temporarily_pinned(manifest):
+    """临时钉版：p115client 0.0.9.7.8.3 仍依赖 concurrenttools.run_as_thread。
+
+    concurrenttools 0.2.3 起移除了 run_as_thread（改名 run_in_thread），而
+    python-download 0.0.4.2 要求 concurrenttools>=0.2.3，因此必须成对钉回
+    插件 wheels 自带的 0.1.9 / 0.0.4.1。未来 P115StrmHelper 升级 p115client
+    （0.0.9.8.x 起已改用 run_in_thread）后，检查并移除这两条钉版。
+    """
+    concurrenttools = _dependency(manifest, "python-concurrenttools")
+    python_download = _dependency(manifest, "python-download")
+    assert concurrenttools == "python-concurrenttools==0.1.9", (
+        f"临时钉版缺失或被改动：{concurrenttools!r}"
+    )
+    assert python_download == "python-download==0.0.4.1", (
+        f"临时钉版缺失或被改动：{python_download!r}"
     )
 
 

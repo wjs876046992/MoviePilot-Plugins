@@ -4,6 +4,13 @@ dynamic = ["version"]
 requires-python = ">=3.14"
 dependencies = [
     "p115client==0.0.9.7.8.3",
+    # 临时钉版：p115client 0.0.9.7.8.3 仍使用 concurrenttools.run_as_thread，
+    # 该函数在 python-concurrenttools 0.2.3 起被移除（改名 run_in_thread）；
+    # python-download 0.0.4.2 要求 concurrenttools>=0.2.3，故两者必须成对钉回。
+    # ⚠️ 未来 P115StrmHelper 升级 p115client（0.0.9.8.x 起已改用 run_in_thread）后，
+    # 必须检查是否还需要这两行强制版本，不再需要时删除本注释、两行依赖及对应测试。
+    "python-concurrenttools==0.1.9",
+    "python-download==0.0.4.1",
     "sentry-sdk~=2.76.0",
     "aligo~=6.2.8",
     "qrcode_terminal~=0.8",
