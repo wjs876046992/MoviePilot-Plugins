@@ -80,6 +80,8 @@ class IngestMixin:
         counts = {"added": 0, "duplicate": 0, "skipped": 0, "unmatched": 0,
                   "missing": 0, "expanded": 0}
         added_paths: List[str] = []
+        # 本次成功入队的 (映射, 相对路径)，入队结束后按整理历史登记待删种子
+        added_entries: List[Any] = []
         unmatched_paths: List[str] = []
         missing_paths: List[str] = []
         # 被扩展名闸门挡下的扩展名 → 次数。**必须按扩展名分桶**，不能只给一个
@@ -127,6 +129,7 @@ class IngestMixin:
                         skipped_ext, from_scan)
                     if sub:
                         added_paths.append(sub)
+                        added_entries.append((own_pair, sub))
 
                     # 伴生外挂字幕联动补偿（解决纯扫描模式下外挂字幕因 mtime 较旧被遗漏）：
                     # 若当前文件是主媒体视频，无论从扫描还是单文件 Webhook 进来，
@@ -147,6 +150,7 @@ class IngestMixin:
                                     skipped_ext, from_scan, override_basis=main_basis)
                                 if sc_sub:
                                     added_paths.append(sc_sub)
+                                    added_entries.append((own_pair, sc_sub))
                     continue
 
                 # all_ext 映射：把同一目录下的所有同级附属文件一并入队，
@@ -159,6 +163,7 @@ class IngestMixin:
                         skipped_ext, from_scan, override_basis=main_basis)
                     if sub:
                         added_paths.append(sub)
+                        added_entries.append((own_pair, sub))
                 continue
 
             # 目录：把展开出的文件按同一套判据逐个入队。
@@ -173,8 +178,20 @@ class IngestMixin:
                     skipped_ext, from_scan)
                 if sub:
                     added_paths.append(sub)
+                    added_entries.append((own_pair, sub))
 
         counts["skipped_by_ext"] = skipped_ext
+
+        # 入队成功后按整理历史登记待删种子（仅对开启删种子开关的映射生效）。
+        # 登记失败只记日志，绝不影响入队结果。
+        for own_pair, rel in added_entries:
+            try:
+                src_root = (own_pair.get("src") or "").strip().rstrip("/")
+                self._register_torrent_for_file(
+                    own_pair, os.path.join(src_root, rel), now_ts)
+            except Exception as e:
+                logger.warning(f"[Rsync115Sync] [{_pair_name(own_pair)}] 登记待删种子失败"
+                               f"（{rel}）: {e}")
 
         # 看板/日志用：本批是否有目录被展开（不改变入队总数，故单独计数）
         if counts["added"] > 0:

@@ -53,6 +53,8 @@ def _is_hour_in_window(current_hour: int, start: int, end: int) -> bool:
 
 from ..cd2 import cd2 as _cd2   # noqa: E402
 from . import cleanup as _cleanup   # noqa: E402
+from . import torrent_cleanup as _torrent_cleanup   # noqa: E402
+from . import torrent_host as _torrent_host   # noqa: E402
 from ..core import store as _store_mod   # noqa: E402
 from . import strm as _strm  # noqa: E402
 from . import tree_walk as _tree_walk  # noqa: E402
@@ -895,6 +897,127 @@ class StrmOpsMixin:
         items.sort(key=lambda it: (it.get("pair", ""), it.get("rel_path", "")))
         return items
 
+    def _torrent_backfill_marker(self, pair_name: str) -> str:
+        """存量补登记标记在台账 meta 中的键名。"""
+        return f"torrent_backfill:{pair_name}"
+
+    def _clear_stale_torrent_backfill_markers(self) -> None:
+        """
+        清除不再生效映射的存量补登记标记。
+
+        必须在按清理开关过滤映射与提前返回之前执行：关闭清理后该映射不会进入
+        清理循环，标记若不在这里清除，重新开启时会跳过补登记。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        for pair in (getattr(self, "_sync_pairs", None) or []):
+            if _cleanup.pair_torrent_delete_enabled(pair):
+                continue
+            marker = self._torrent_backfill_marker(_pair_name(pair))
+            if ledger.get_meta(marker):
+                ledger.set_meta(marker, "")
+
+    def _register_torrent_for_file(self, pair: Dict[str, Any], abs_path: str,
+                                   now_ts: Optional[float] = None) -> bool:
+        """
+        按中转库文件路径查整理历史并登记/更新该映射的待删种子记录。
+
+        已有已解析记录时只合并新文件的整理记录补全目标路径，不重复拉下载器
+        文件清单；未解析记录或首次登记会解析视频清单。查询失败只记日志。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None or not _cleanup.pair_torrent_delete_enabled(pair):
+            return False
+        pair_name = _pair_name(pair)
+        found = _torrent_host.find_hash_for_dest(abs_path)
+        if not found:
+            return False
+        torrent_hash = found["hash"]
+        downloader = found.get("downloader") or ""
+        key = ledger.torrent_key(pair_name, torrent_hash)
+        existing = ledger.get_torrent(key)
+        video_exts = self._strm_video_exts()
+        transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+
+        if existing:
+            if existing.get("resolved") and existing.get("videos"):
+                refreshed = _torrent_cleanup.refresh_video_dests(
+                    existing["videos"], transfers)
+                if refreshed != existing["videos"]:
+                    ledger.upsert_torrent(key, videos=refreshed)
+                return True
+            result = _torrent_host.resolve_video_entries(
+                downloader or existing.get("downloader") or "",
+                torrent_hash, transfers, video_exts)
+            if result["status"] == "absent":
+                ledger.delete_torrent(key)
+                return False
+            if result["status"] == "ok":
+                ledger.mark_torrent_resolved(
+                    key, result["videos"],
+                    downloader=downloader or existing.get("downloader"),
+                    torrent_name=result["torrent_name"])
+                return True
+            return False
+
+        result = _torrent_host.resolve_video_entries(
+            downloader, torrent_hash, transfers, video_exts)
+        if result["status"] == "absent":
+            return False
+        if result["status"] == "ok":
+            ledger.upsert_torrent(
+                key, pair=pair_name, torrent_hash=torrent_hash,
+                downloader=downloader, torrent_name=result["torrent_name"],
+                videos=result["videos"], resolved=True)
+            return True
+        ledger.upsert_torrent(
+            key, pair=pair_name, torrent_hash=torrent_hash,
+            downloader=downloader, resolved=False,
+            last_error=result.get("error") or "")
+        return True
+
+    def _backfill_torrents_for_pairs(self, pairs: List[Dict[str, Any]],
+                                     now_ts: float) -> None:
+        """
+        对刚开启删种子开关的映射补登记中转目录里尚未清理的存量文件。
+
+        每个映射按台账标记只补一次；有文件查询失败时不写标记，下一轮重试。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        video_exts = self._strm_video_exts()
+        excluded = _excluded_dir_names(
+            getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
+        for pair in pairs or []:
+            if not _cleanup.pair_torrent_delete_enabled(pair):
+                continue
+            pair_name = _pair_name(pair)
+            marker = self._torrent_backfill_marker(pair_name)
+            if ledger.get_meta(marker) == "1":
+                continue
+            src_root = _src_root(pair)
+            if not src_root or not os.path.isdir(src_root):
+                continue
+            had_error = False
+            for dirpath, dirnames, filenames in os.walk(src_root):
+                dirnames[:] = [d for d in dirnames if d not in excluded]
+                for fname in filenames:
+                    ext = os.path.splitext(fname)[1].lstrip(".").lower()
+                    if not ext or ext not in video_exts:
+                        continue
+                    try:
+                        self._register_torrent_for_file(
+                            pair, os.path.join(dirpath, fname), now_ts)
+                    except Exception as e:
+                        had_error = True
+                        logger.warning(
+                            f"[Rsync115Sync] [{pair_name}] 存量补登记失败"
+                            f"（{fname}）: {e}")
+            if not had_error:
+                ledger.set_meta(marker, "1")
+
     def _cleanup_verified_sources(self, now_ts: Optional[float] = None) -> Dict[str, Any]:
         """
         删除已确认上传成功的源文件与空目录（映射级开关）。
@@ -904,6 +1027,7 @@ class StrmOpsMixin:
         retry operation holds the execution lock. 只读 strm_dir，绝不触碰 dest。
         """
         now_ts = time.time() if now_ts is None else float(now_ts)
+        self._clear_stale_torrent_backfill_markers()
         pairs = [
             p for p in (getattr(self, "_sync_pairs", None) or [])
             if _cleanup.pair_cleanup_enabled(p)
@@ -942,6 +1066,12 @@ class StrmOpsMixin:
         excluded = _excluded_dir_names(
             getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
         all_pairs = getattr(self, "_sync_pairs", None) or pairs
+        # 存量补登记在删除源文件之前执行：刚开启开关时仍在中转目录的文件
+        # 需要先登记，本轮随后清理掉它们时种子才可被判定删除。
+        try:
+            self._backfill_torrents_for_pairs(pairs, now_ts)
+        except Exception as e:
+            logger.warning(f"[Rsync115Sync] 存量删种子补登记异常（已忽略）: {e}")
 
         for pair in pairs:
             if not _src_root(pair) or not (pair.get("strm_dir") or "").strip() \
