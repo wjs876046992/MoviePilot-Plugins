@@ -346,6 +346,15 @@ class Store:
         rows = self._query("SELECT v FROM meta WHERE k = ?", (key,))
         return rows[0]["v"] if rows else None
 
+    def meta_keys(self, prefix: str = "") -> List[str]:
+        """列出指定前缀的 meta 键名（用于清理已删除映射遗留的标记）。"""
+        if prefix:
+            rows = self._query(
+                "SELECT k FROM meta WHERE k LIKE ? ORDER BY k", (prefix + "%",))
+        else:
+            rows = self._query("SELECT k FROM meta ORDER BY k")
+        return [str(r["k"]) for r in rows]
+
     def set_meta(self, key: str, value: str) -> bool:
         return self._write(
             "INSERT INTO meta(k, v) VALUES(?, ?) "
@@ -707,7 +716,8 @@ class Store:
                      attempts, None if failed_notified is None else (1 if failed_notified else 0)),
                 )
             return True
-        except Exception:
+        except Exception as exc:
+            self._warn_write_failed("upsert_torrent", exc)
             return False
 
     def get_torrent(self, key: str) -> Optional[Dict[str, Any]]:

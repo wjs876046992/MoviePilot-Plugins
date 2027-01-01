@@ -927,8 +927,7 @@ class StrmOpsMixin:
         logger.warning(f"[Rsync115Sync] [{pair_name}] 种子 {torrent_hash[:8]} "
                        f"删除失败（保留待下轮重试）: {error}")
 
-    def _process_torrent_cleanup(self, pairs: List[Dict[str, Any]],
-                                 now_ts: float) -> Dict[str, Any]:
+    def _process_torrent_cleanup(self, pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         判定并删除已满足条件的待删种子。
 
@@ -941,7 +940,9 @@ class StrmOpsMixin:
             return {"deleted": 0, "failed": 0}
         enabled: Dict[str, Dict[str, Any]] = {}
         for pair in (getattr(self, "_sync_pairs", None) or pairs or []):
-            if _cleanup.pair_torrent_delete_enabled(pair):
+            # 源目录不可用（未挂载/临时缺失）时不能把「文件都不存在」当成已清理，
+            # 否则会把仍在下载器做种的种子连同数据删掉。
+            if _cleanup.pair_torrent_delete_enabled(pair) and os.path.isdir(_src_root(pair)):
                 enabled[_pair_name(pair)] = pair
         if not enabled:
             return {"deleted": 0, "failed": 0}
@@ -987,6 +988,17 @@ class StrmOpsMixin:
                 if not _torrent_cleanup.is_seed_complete(
                         record, pair.get("src"), os.path.exists):
                     continue
+                # 删除前用最新整理记录刷新一次目标路径：文件在整理库内改名或重新整理后，
+                # 旧目标路径已不存在但新路径仍在，必须按新路径重新判定。
+                transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+                refreshed = _torrent_cleanup.refresh_video_dests(
+                    record.get("videos") or [], transfers)
+                if refreshed != record.get("videos"):
+                    ledger.upsert_torrent(key, videos=refreshed)
+                    record["videos"] = refreshed
+                    if not _torrent_cleanup.is_seed_complete(
+                            record, pair.get("src"), os.path.exists):
+                        continue
 
                 result = _torrent_host.delete_torrent(
                     record.get("downloader") or "", torrent_hash)
@@ -1012,6 +1024,10 @@ class StrmOpsMixin:
                     failed += 1
             except Exception as e:
                 failed += 1
+                try:
+                    self._record_torrent_failure(record, str(e))
+                except Exception:
+                    pass
                 logger.warning(
                     f"[Rsync115Sync] [{record.get('pair')}] 处理待删种子 "
                     f"{torrent_hash[:8]} 异常（已跳过）: {e}")
@@ -1031,15 +1047,22 @@ class StrmOpsMixin:
         ledger = getattr(self, "_ledger", None)
         if ledger is None:
             return
+        active = set()
         for pair in (getattr(self, "_sync_pairs", None) or []):
             if _cleanup.pair_torrent_delete_enabled(pair):
+                active.add(_pair_name(pair))
                 continue
             marker = self._torrent_backfill_marker(_pair_name(pair))
             if ledger.get_meta(marker):
                 ledger.set_meta(marker, "")
+        # 已删除映射遗留的补登记标记也要清掉，避免同名映射重新添加后跳过补登记
+        for key in ledger.meta_keys("torrent_backfill:"):
+            pair_name = key.split(":", 1)[1] if ":" in key else ""
+            if pair_name not in active and ledger.get_meta(key):
+                ledger.set_meta(key, "")
 
-    def _register_torrent_for_file(self, pair: Dict[str, Any], abs_path: str,
-                                   now_ts: Optional[float] = None) -> bool:
+    def _register_torrent_for_file(self, pair: Dict[str, Any],
+                                   abs_path: str) -> bool:
         """
         按中转库文件路径查整理历史并登记/更新该映射的待删种子记录。
 
@@ -1064,8 +1087,8 @@ class StrmOpsMixin:
             if existing.get("resolved") and existing.get("videos"):
                 refreshed = _torrent_cleanup.refresh_video_dests(
                     existing["videos"], transfers)
-                if refreshed != existing["videos"]:
-                    ledger.upsert_torrent(key, videos=refreshed)
+                if refreshed != existing["videos"] and not ledger.upsert_torrent(key, videos=refreshed):
+                    raise RuntimeError("台账写入失败")
                 return True
             result = _torrent_host.resolve_video_entries(
                 downloader or existing.get("downloader") or "",
@@ -1074,10 +1097,11 @@ class StrmOpsMixin:
                 ledger.delete_torrent(key)
                 return False
             if result["status"] == "ok":
-                ledger.mark_torrent_resolved(
-                    key, result["videos"],
-                    downloader=downloader or existing.get("downloader"),
-                    torrent_name=result["torrent_name"])
+                if not ledger.mark_torrent_resolved(
+                        key, result["videos"],
+                        downloader=downloader or existing.get("downloader"),
+                        torrent_name=result["torrent_name"]):
+                    raise RuntimeError("台账写入失败")
                 return True
             return False
 
@@ -1086,19 +1110,20 @@ class StrmOpsMixin:
         if result["status"] == "absent":
             return False
         if result["status"] == "ok":
-            ledger.upsert_torrent(
-                key, pair=pair_name, torrent_hash=torrent_hash,
-                downloader=downloader, torrent_name=result["torrent_name"],
-                videos=result["videos"], resolved=True)
+            if not ledger.upsert_torrent(
+                    key, pair=pair_name, torrent_hash=torrent_hash,
+                    downloader=downloader, torrent_name=result["torrent_name"],
+                    videos=result["videos"], resolved=True):
+                raise RuntimeError("台账写入失败")
             return True
-        ledger.upsert_torrent(
-            key, pair=pair_name, torrent_hash=torrent_hash,
-            downloader=downloader, resolved=False,
-            last_error=result.get("error") or "")
+        if not ledger.upsert_torrent(
+                key, pair=pair_name, torrent_hash=torrent_hash,
+                downloader=downloader, resolved=False,
+                last_error=result.get("error") or ""):
+            raise RuntimeError("台账写入失败")
         return True
 
-    def _backfill_torrents_for_pairs(self, pairs: List[Dict[str, Any]],
-                                     now_ts: float) -> None:
+    def _backfill_torrents_for_pairs(self, pairs: List[Dict[str, Any]]) -> None:
         """
         对刚开启删种子开关的映射补登记中转目录里尚未清理的存量文件。
 
@@ -1129,7 +1154,7 @@ class StrmOpsMixin:
                         continue
                     try:
                         self._register_torrent_for_file(
-                            pair, os.path.join(dirpath, fname), now_ts)
+                            pair, os.path.join(dirpath, fname))
                     except Exception as e:
                         had_error = True
                         logger.warning(
@@ -1189,7 +1214,7 @@ class StrmOpsMixin:
         # 存量补登记在删除源文件之前执行：刚开启开关时仍在中转目录的文件
         # 需要先登记，本轮随后清理掉它们时种子才可被判定删除。
         try:
-            self._backfill_torrents_for_pairs(pairs, now_ts)
+            self._backfill_torrents_for_pairs(pairs)
         except Exception as e:
             logger.warning(f"[Rsync115Sync] 存量删种子补登记异常（已忽略）: {e}")
 
@@ -1282,7 +1307,7 @@ class StrmOpsMixin:
         # 待删种子判定与删除：在文件删除阶段之后对所有生效映射统一执行一次，
         # 不依赖本轮是否还有目录可清理（源文件已删空后仍需重试删除失败的种子）。
         try:
-            self._process_torrent_cleanup(pairs, now_ts)
+            self._process_torrent_cleanup(pairs)
         except Exception as e:
             logger.warning(f"[Rsync115Sync] 待删种子判定异常（已忽略）: {e}")
 

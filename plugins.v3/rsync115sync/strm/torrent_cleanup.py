@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import posixpath
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 
 def norm_path(path: Any) -> str:
@@ -145,11 +145,3 @@ def is_seed_complete(record: Dict[str, Any], src_root: Any,
             return False
     return True
 
-
-def unmapped_videos(record: Dict[str, Any]) -> List[str]:
-    """返回记录中尚未映射到中转库目标路径的视频源路径（用于日志说明）。"""
-    out: List[str] = []
-    for video in (record.get("videos") or []) if record else ():
-        if isinstance(video, dict) and not video.get("dest"):
-            out.append(str(video.get("src") or ""))
-    return out

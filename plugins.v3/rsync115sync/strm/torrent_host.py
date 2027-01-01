@@ -98,33 +98,39 @@ def list_transfers_by_hash(torrent_hash: str) -> List[Dict[str, str]]:
 
 
 def _torrent_name(torrent: Any) -> str:
+    """读取种子名称，兼容 qBittorrent 字典与 Transmission 对象。"""
     if isinstance(torrent, dict):
         return str(torrent.get("name") or "")
     return str(getattr(torrent, "name", "") or "")
 
 
 def _torrent_save_path(torrent: Any) -> str:
+    """读取种子的保存目录，兼容两种下载器对象形态。"""
     if isinstance(torrent, dict):
         return str(torrent.get("save_path") or "")
     return str(getattr(torrent, "download_dir", "") or getattr(torrent, "save_path", "") or "")
 
 
 def _file_name(entry: Any) -> str:
+    """读取种子文件条目里的相对路径名。"""
     if isinstance(entry, dict):
         return str(entry.get("name") or "")
     return str(getattr(entry, "name", "") or "")
 
 
 def _service_instance(downloader_name: str) -> Any:
+    """按下载器配置名取运行实例，未配置或未启用时返回 None。"""
     service = _downloader_helper().get_service(name=downloader_name)
     return getattr(service, "instance", None) if service is not None else None
 
 
 def _path_mapping_of(downloader_name: str) -> Any:
+    """读取下载器配置的路径映射；读取失败只记日志并按无映射处理（不会误删）。"""
     try:
         conf = _downloader_helper().get_configs().get(downloader_name)
         return getattr(conf, "path_mapping", None) or []
-    except Exception:
+    except Exception as exc:
+        logger.warning(f"[Rsync115Sync] 读取下载器 {downloader_name} 路径映射失败: {exc}")
         return []
 
 

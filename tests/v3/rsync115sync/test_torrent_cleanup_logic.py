@@ -58,7 +58,6 @@ def test_unmapped_video_blocks_forever():
         {"src": "/media/TV/sample.mkv", "dest": None},
     ])
     assert tc.is_seed_complete(rec, "/media/emby/TV", lambda p: False) is False
-    assert tc.unmapped_videos(rec) == ["/media/TV/sample.mkv"]
 
 
 def test_unresolved_or_empty_videos_not_complete():

@@ -188,10 +188,16 @@ class IngestMixin:
             try:
                 src_root = (own_pair.get("src") or "").strip().rstrip("/")
                 self._register_torrent_for_file(
-                    own_pair, os.path.join(src_root, rel), now_ts)
+                    own_pair, os.path.join(src_root, rel))
             except Exception as e:
                 logger.warning(f"[Rsync115Sync] [{_pair_name(own_pair)}] 登记待删种子失败"
                                f"（{rel}）: {e}")
+                # 登记失败（宿主查询异常等）时清掉该映射的补登记标记，
+                # 让下一轮清理扫描的补登记路径重新扫到它。
+                ledger = getattr(self, "_ledger", None)
+                if ledger is not None:
+                    ledger.set_meta(
+                        self._torrent_backfill_marker(_pair_name(own_pair)), "")
 
         # 看板/日志用：本批是否有目录被展开（不改变入队总数，故单独计数）
         if counts["added"] > 0:

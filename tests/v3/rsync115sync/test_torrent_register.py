@@ -70,6 +70,8 @@ _PKG = "rsync115sync_register_test_pkg"
 
 
 def _load_plugin():
+    if _HAVE_REAL_EVENT:
+        return importlib.import_module("app.plugins.rsync115sync")
     if _PKG in sys.modules:
         return sys.modules[_PKG]
     pkg = types.ModuleType(_PKG)
@@ -82,17 +84,23 @@ def _load_plugin():
     mod.__package__ = _PKG
     sys.modules[_PKG] = mod
     spec.loader.exec_module(mod)
-    # 组合根模块级辅助函数按 app.plugins.rsync115sync 名称查找
-    sys.modules["app.plugins.rsync115sync"] = mod
-    if hasattr(sys.modules.get("app.plugins"), "__dict__"):
+    # 组合根模块级辅助函数按 app.plugins.rsync115sync 名称查找；
+    # 只在无真实后端时注册别名，避免覆盖同一进程里的真实插件模块。
+    if "app.plugins.rsync115sync" not in sys.modules:
+        sys.modules["app.plugins.rsync115sync"] = mod
+    if hasattr(sys.modules.get("app.plugins"), "__dict__") and not hasattr(sys.modules["app.plugins"], "rsync115sync"):
         sys.modules["app.plugins"].rsync115sync = mod
     return mod
 
 
 _mod = _load_plugin()
 Rsync115Sync = _mod.Rsync115Sync
-_store_mod = importlib.import_module(f"{_PKG}.core.store")
-host = importlib.import_module(f"{_PKG}.strm.torrent_host")
+if _HAVE_REAL_EVENT:
+    _store_mod = importlib.import_module("app.plugins.rsync115sync.core.store")
+    host = importlib.import_module("app.plugins.rsync115sync.strm.torrent_host")
+else:
+    _store_mod = importlib.import_module(f"{_PKG}.core.store")
+    host = importlib.import_module(f"{_PKG}.strm.torrent_host")
 
 
 def _pair(src, **kw):
@@ -256,12 +264,12 @@ def test_backfill_registers_stock_files_once(tmp_path, monkeypatch):
         resolve={"status": "ok", "error": "", "torrent_name": "Show",
                  "videos": [{"src": "/media/TV/Show/e1.mkv",
                              "dest": "/media/emby/TV/Show/e1.mkv"}]})
-    plugin._backfill_torrents_for_pairs(plugin._sync_pairs, 0.0)
+    plugin._backfill_torrents_for_pairs(plugin._sync_pairs)
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
     assert plugin._ledger.get_meta("torrent_backfill:电视剧") == "1"
     assert calls["find"] == 1  # 字幕不查询
 
-    plugin._backfill_torrents_for_pairs(plugin._sync_pairs, 0.0)
+    plugin._backfill_torrents_for_pairs(plugin._sync_pairs)
     assert calls["find"] == 1  # 已写标记，不再补登记
 
 
@@ -270,7 +278,7 @@ def test_backfill_marker_not_set_on_query_failure(tmp_path, monkeypatch):
     _write(src, "Show/e1.mkv")
     plugin = _plugin(tmp_path, [_pair(src)])
     _patch_host(monkeypatch, found=RuntimeError("db down"), resolve=None)
-    plugin._backfill_torrents_for_pairs(plugin._sync_pairs, 0.0)
+    plugin._backfill_torrents_for_pairs(plugin._sync_pairs)
     assert plugin._ledger.list_torrents() == []
     assert plugin._ledger.get_meta("torrent_backfill:电视剧") in (None, "")
     # 查询恢复后下一轮能补上并写标记
@@ -279,7 +287,7 @@ def test_backfill_marker_not_set_on_query_failure(tmp_path, monkeypatch):
                 resolve={"status": "ok", "error": "", "torrent_name": "Show",
                          "videos": [{"src": "/media/TV/Show/e1.mkv",
                                      "dest": "/media/emby/TV/Show/e1.mkv"}]})
-    plugin._backfill_torrents_for_pairs(plugin._sync_pairs, 0.0)
+    plugin._backfill_torrents_for_pairs(plugin._sync_pairs)
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
     assert plugin._ledger.get_meta("torrent_backfill:电视剧") == "1"
 

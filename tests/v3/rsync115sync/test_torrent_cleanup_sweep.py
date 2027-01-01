@@ -68,6 +68,8 @@ _PKG = "rsync115sync_torrent_sweep_test_pkg"
 
 
 def _load_plugin():
+    if _HAVE_REAL_EVENT:
+        return importlib.import_module("app.plugins.rsync115sync")
     if _PKG in sys.modules:
         return sys.modules[_PKG]
     pkg = types.ModuleType(_PKG)
@@ -80,16 +82,21 @@ def _load_plugin():
     mod.__package__ = _PKG
     sys.modules[_PKG] = mod
     spec.loader.exec_module(mod)
-    sys.modules["app.plugins.rsync115sync"] = mod
-    if hasattr(sys.modules.get("app.plugins"), "__dict__"):
+    if "app.plugins.rsync115sync" not in sys.modules:
+        sys.modules["app.plugins.rsync115sync"] = mod
+    if hasattr(sys.modules.get("app.plugins"), "__dict__") and not hasattr(sys.modules["app.plugins"], "rsync115sync"):
         sys.modules["app.plugins"].rsync115sync = mod
     return mod
 
 
 _mod = _load_plugin()
 Rsync115Sync = _mod.Rsync115Sync
-_store_mod = importlib.import_module(f"{_PKG}.core.store")
-host = importlib.import_module(f"{_PKG}.strm.torrent_host")
+if _HAVE_REAL_EVENT:
+    _store_mod = importlib.import_module("app.plugins.rsync115sync.core.store")
+    host = importlib.import_module("app.plugins.rsync115sync.strm.torrent_host")
+else:
+    _store_mod = importlib.import_module(f"{_PKG}.core.store")
+    host = importlib.import_module(f"{_PKG}.strm.torrent_host")
 
 
 def _plugin(tmp_path, **pair_overrides):
@@ -165,7 +172,7 @@ def test_single_video_deleted_and_event_written(tmp_path, monkeypatch):
     missing_dest = str(src / "gone.mkv")
     _record(plugin, "电视剧:abc", videos=_videos(missing_dest))
     calls = _patch_host(monkeypatch)
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res == {"deleted": 1, "failed": 0}
     assert calls["delete"] == [("QB", "abc")]
     assert plugin._ledger.get_torrent("电视剧:abc") is None
@@ -179,7 +186,7 @@ def test_multi_video_waits_for_all(tmp_path, monkeypatch):
     still_there.write_text("x")
     _record(plugin, "电视剧:abc", videos=_videos(str(src / "e1.mkv"), str(still_there)))
     calls = _patch_host(monkeypatch)
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res["deleted"] == 0
     assert calls["delete"] == []
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
@@ -189,7 +196,7 @@ def test_unmapped_video_blocks_deletion(tmp_path, monkeypatch):
     plugin, src = _plugin(tmp_path)
     _record(plugin, "电视剧:abc", videos=_videos(str(src / "e1.mkv"), None))
     calls = _patch_host(monkeypatch)
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res["deleted"] == 0
     assert calls["delete"] == []
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
@@ -199,7 +206,7 @@ def test_dest_outside_src_root_not_deleted(tmp_path, monkeypatch):
     plugin, _src = _plugin(tmp_path)
     _record(plugin, "电视剧:abc", videos=_videos(str(tmp_path / "elsewhere" / "a.mkv")))
     calls = _patch_host(monkeypatch)
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res["deleted"] == 0
     assert calls["delete"] == []
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
@@ -209,7 +216,7 @@ def test_delete_failure_keeps_record_notifies_once_then_retries(tmp_path, monkey
     plugin, src = _plugin(tmp_path)
     _record(plugin, "电视剧:abc", videos=_videos(str(src / "gone.mkv")))
     _patch_host(monkeypatch, delete={"status": "error", "error": "下载器不可达"})
-    res1 = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res1 = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res1["failed"] == 1
     rec = plugin._ledger.get_torrent("电视剧:abc")
     assert rec is not None and rec["attempts"] == 1
@@ -219,7 +226,7 @@ def test_delete_failure_keeps_record_notifies_once_then_retries(tmp_path, monkey
     assert [e["action"] for e in events] == ["torrent_delete_failed"]
 
     # 第二次仍失败：不重复通知、不重复写动态
-    plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    plugin._process_torrent_cleanup(plugin._sync_pairs)
     rec = plugin._ledger.get_torrent("电视剧:abc")
     assert rec["attempts"] == 2
     assert len(plugin.notified) == 1
@@ -227,7 +234,7 @@ def test_delete_failure_keeps_record_notifies_once_then_retries(tmp_path, monkey
 
     # 下载器恢复后删除成功并移除记录
     _patch_host(monkeypatch, delete={"status": "deleted", "error": ""})
-    res3 = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res3 = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res3["deleted"] == 1
     assert plugin._ledger.get_torrent("电视剧:abc") is None
 
@@ -236,7 +243,7 @@ def test_absent_torrent_removed_without_success_event(tmp_path, monkeypatch):
     plugin, src = _plugin(tmp_path)
     _record(plugin, "电视剧:abc", videos=_videos(str(src / "gone.mkv")))
     _patch_host(monkeypatch, delete={"status": "absent", "error": ""})
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res == {"deleted": 0, "failed": 0}
     assert plugin._ledger.get_torrent("电视剧:abc") is None
     assert plugin._ledger.recent_events(10) == []
@@ -246,7 +253,7 @@ def test_switch_off_skips_processing(tmp_path, monkeypatch):
     plugin, src = _plugin(tmp_path, delete_torrents=False)
     _record(plugin, "电视剧:abc", videos=_videos(str(src / "gone.mkv")))
     calls = _patch_host(monkeypatch)
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res == {"deleted": 0, "failed": 0}
     assert calls["delete"] == []
     assert plugin._ledger.get_torrent("电视剧:abc") is not None
@@ -257,7 +264,7 @@ def test_unresolved_record_retries_and_deletes_when_resolved(tmp_path, monkeypat
     _record(plugin, "电视剧:abc", videos=[], resolved=False)
     _patch_host(monkeypatch, resolve={"status": "error", "error": "下载器不可达",
                                       "torrent_name": "", "videos": []})
-    res1 = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res1 = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res1["failed"] == 1
     rec = plugin._ledger.get_torrent("电视剧:abc")
     assert rec["resolved"] is False
@@ -267,7 +274,7 @@ def test_unresolved_record_retries_and_deletes_when_resolved(tmp_path, monkeypat
                 resolve={"status": "ok", "error": "", "torrent_name": "Show",
                          "videos": _videos(str(src / "gone.mkv"))},
                 delete={"status": "deleted", "error": ""})
-    res2 = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res2 = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res2["deleted"] == 1
     assert plugin._ledger.get_torrent("电视剧:abc") is None
 
@@ -279,7 +286,7 @@ def test_late_dest_refresh_before_completion_check(tmp_path, monkeypatch):
         monkeypatch,
         transfers=[{"src": "/dl/1.mkv", "dest": str(src / "gone2.mkv")}],
         delete={"status": "deleted", "error": ""})
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res["deleted"] == 1
 
 
@@ -297,7 +304,7 @@ def test_one_record_error_does_not_block_others(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "resolve_video_entries",
                         lambda *a, **kw: {"status": "absent", "error": "", "videos": [], "torrent_name": ""})
     monkeypatch.setattr(host, "list_transfers_by_hash", lambda h: [])
-    res = plugin._process_torrent_cleanup(plugin._sync_pairs, 0.0)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
     assert res["deleted"] == 1
     assert res["failed"] == 1
     assert plugin._ledger.get_torrent("电视剧:aaa") is not None
@@ -313,3 +320,32 @@ def test_sweep_retries_even_when_source_dir_is_empty(tmp_path, monkeypatch):
     assert res["deleted"] == 0  # 源文件已无
     assert calls["delete"] == [("QB", "abc")]
     assert plugin._ledger.get_torrent("电视剧:abc") is None
+
+
+def test_missing_src_dir_does_not_delete_torrents(tmp_path, monkeypatch):
+    """源目录不可用（未挂载/缺失）时不能把文件都不存在当成已清理。"""
+    plugin, _src = _plugin(tmp_path, src=str(tmp_path / "unmounted"))
+    _record(plugin, "电视剧:abc", videos=_videos(str(tmp_path / "unmounted" / "a.mkv")))
+    calls = _patch_host(monkeypatch)
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
+    assert res == {"deleted": 0, "failed": 0}
+    assert calls["delete"] == []
+    assert plugin._ledger.get_torrent("电视剧:abc") is not None
+
+
+def test_renamed_dest_in_transfer_history_prevents_early_delete(tmp_path, monkeypatch):
+    """整理库内改名/重新整理后，旧 dest 不存在但新 dest 仍在时不能删种子。"""
+    plugin, src = _plugin(tmp_path)
+    new_dest = src / "renamed.mkv"
+    new_dest.write_text("x")
+    _record(plugin, "电视剧:abc", videos=_videos(str(src / "old.mkv")))
+    calls = _patch_host(
+        monkeypatch,
+        transfers=[{"src": "/dl/0.mkv", "dest": str(new_dest)}],
+        delete={"status": "deleted", "error": ""})
+    res = plugin._process_torrent_cleanup(plugin._sync_pairs)
+    assert res["deleted"] == 0
+    assert calls["delete"] == []
+    rec = plugin._ledger.get_torrent("电视剧:abc")
+    assert rec is not None
+    assert rec["videos"][0]["dest"] == str(new_dest)
