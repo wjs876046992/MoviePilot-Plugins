@@ -64,6 +64,7 @@ File ledger: the plugin's SQLite persistence layer.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import logging
@@ -290,6 +291,24 @@ class Store:
                     k TEXT PRIMARY KEY,
                     v TEXT
                 );
+
+                -- 待删种子：中转清理后要删除的 qB/TR 任务（key = 映射名:种子 hash）
+                CREATE TABLE IF NOT EXISTS torrent_cleanup (
+                    key             TEXT PRIMARY KEY,
+                    pair            TEXT NOT NULL,
+                    hash            TEXT NOT NULL,
+                    downloader      TEXT,
+                    torrent_name    TEXT,
+                    videos          TEXT,
+                    resolved        INTEGER NOT NULL DEFAULT 0,
+                    attempts        INTEGER NOT NULL DEFAULT 0,
+                    last_error      TEXT,
+                    failed_notified INTEGER NOT NULL DEFAULT 0,
+                    created_at      REAL NOT NULL,
+                    updated_at      REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_torrent_cleanup_pair
+                    ON torrent_cleanup(pair);
                 """
             )
             # WAL 是数据库文件的持久属性，仅在建库时设置一次（_connect 不再每次重设）
@@ -624,6 +643,124 @@ class Store:
         rows = self._query(
             "SELECT * FROM events WHERE key = ? ORDER BY at DESC LIMIT ?", (key, limit))
         return [dict(r) for r in rows]
+
+    # ---- 待删种子 ----------------------------------------------------
+    @staticmethod
+    def torrent_key(pair: str, torrent_hash: str) -> str:
+        """待删种子记录的主键：映射名 + 小写种子 hash。"""
+        return f"{pair}:{str(torrent_hash or '').strip().lower()}"
+
+    @staticmethod
+    def _torrent_row(row: Any) -> Dict[str, Any]:
+        """把待删种子行转成字典，并把 videos JSON 解析回列表。"""
+        out = dict(row)
+        raw = out.get("videos")
+        try:
+            out["videos"] = json.loads(raw) if raw else []
+        except Exception:
+            out["videos"] = []
+        out["resolved"] = bool(out.get("resolved"))
+        out["failed_notified"] = bool(out.get("failed_notified"))
+        return out
+
+    def upsert_torrent(self, key: str, *, pair: str = "", torrent_hash: str = "",
+                       downloader: Optional[str] = None,
+                       torrent_name: Optional[str] = None,
+                       videos: Optional[List[Dict[str, Any]]] = None,
+                       resolved: Optional[bool] = None,
+                       last_error: Optional[str] = None,
+                       attempts: Optional[int] = None,
+                       failed_notified: Optional[bool] = None) -> bool:
+        """
+        插入或更新一条待删种子记录。显式传入的字段才覆盖（None 表示不动），
+        与 `files` 表的 `upsert` 同一语义。
+        """
+        now = time.time()
+        try:
+            videos_json = json.dumps(videos, ensure_ascii=False) if videos is not None else None
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO torrent_cleanup (key, pair, hash, downloader,
+                                                 torrent_name, videos, resolved,
+                                                 attempts, last_error, failed_notified,
+                                                 created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        pair            = COALESCE(?, torrent_cleanup.pair),
+                        hash            = COALESCE(?, torrent_cleanup.hash),
+                        downloader      = COALESCE(excluded.downloader, torrent_cleanup.downloader),
+                        torrent_name    = COALESCE(excluded.torrent_name, torrent_cleanup.torrent_name),
+                        videos          = COALESCE(excluded.videos, torrent_cleanup.videos),
+                        resolved        = COALESCE(?, torrent_cleanup.resolved),
+                        attempts        = COALESCE(?, torrent_cleanup.attempts),
+                        last_error      = COALESCE(excluded.last_error, torrent_cleanup.last_error),
+                        failed_notified = COALESCE(?, torrent_cleanup.failed_notified),
+                        updated_at      = excluded.updated_at
+                    """,
+                    (key, pair, str(torrent_hash or "").strip().lower(), downloader,
+                     torrent_name, videos_json,
+                     1 if resolved else 0, attempts if attempts is not None else 0,
+                     last_error, 1 if failed_notified else 0, now, now,
+                     pair or None, str(torrent_hash or "").strip().lower() or None,
+                     None if resolved is None else (1 if resolved else 0),
+                     attempts, None if failed_notified is None else (1 if failed_notified else 0)),
+                )
+            return True
+        except Exception:
+            return False
+
+    def get_torrent(self, key: str) -> Optional[Dict[str, Any]]:
+        """按主键读取一条待删种子记录。"""
+        rows = self._query("SELECT * FROM torrent_cleanup WHERE key = ?", (key,))
+        return self._torrent_row(rows[0]) if rows else None
+
+    def list_torrents(self, pair: Optional[str] = None) -> List[Dict[str, Any]]:
+        """列出待删种子记录，可按映射过滤。"""
+        if pair:
+            rows = self._query(
+                "SELECT * FROM torrent_cleanup WHERE pair = ? ORDER BY created_at, key",
+                (pair,))
+        else:
+            rows = self._query(
+                "SELECT * FROM torrent_cleanup ORDER BY created_at, key")
+        return [self._torrent_row(r) for r in rows]
+
+    def delete_torrent(self, key: str) -> bool:
+        """删除一条待删种子记录（删除成功或确认种子已不存在时）。"""
+        return self._write("DELETE FROM torrent_cleanup WHERE key = ?", (key,))
+
+    def mark_torrent_resolved(self, key: str, videos: List[Dict[str, Any]], *,
+                              downloader: Optional[str] = None,
+                              torrent_name: Optional[str] = None) -> bool:
+        """写入解析出的视频清单并把记录标记为已解析。"""
+        return self.upsert_torrent(
+            key, videos=videos, resolved=True,
+            downloader=downloader, torrent_name=torrent_name)
+
+    def mark_torrent_failure(self, key: str, error: str, *,
+                             notified: Optional[bool] = None,
+                             count_attempt: bool = True) -> bool:
+        """记录一次删除/解析失败：累加次数、写入原因，可选更新通知标志。"""
+        now = time.time()
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    """
+                    UPDATE torrent_cleanup
+                       SET attempts = attempts + ?,
+                           last_error = ?,
+                           failed_notified = COALESCE(?, failed_notified),
+                           updated_at = ?
+                     WHERE key = ?
+                    """,
+                    (1 if count_attempt else 0, str(error or ""),
+                     None if notified is None else (1 if notified else 0),
+                     now, key),
+                )
+            return True
+        except Exception:
+            return False
 
 
 # ==========================================================================
