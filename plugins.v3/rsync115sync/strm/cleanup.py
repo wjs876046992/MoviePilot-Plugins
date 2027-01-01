@@ -51,6 +51,17 @@ def pair_cleanup_enabled(pair: Dict[str, Any]) -> bool:
     return bool((pair.get("strm_dir") or "").strip())
 
 
+def pair_torrent_delete_enabled(pair: Dict[str, Any]) -> bool:
+    """
+    该映射是否启用「同时删除 qb/tr 对应种子」。
+
+    需同时开启源文件清理（含 strm 目录）与删种子开关；缺字段按关闭处理。
+    """
+    if not pair_cleanup_enabled(pair):
+        return False
+    return bool(pair.get("delete_torrents", False))
+
+
 def _is_video(rel_path: str, ext_set: set) -> bool:
     """按已归一化的扩展名集合判断相对路径是否为视频。"""
     ext = posixpath.splitext(str(rel_path or ""))[1].lstrip(".").lower()
