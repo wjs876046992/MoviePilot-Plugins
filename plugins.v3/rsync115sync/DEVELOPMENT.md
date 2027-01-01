@@ -6163,3 +6163,14 @@ CD2 1.2.0 起 `GetUploadFileListRequest.getAll` 官方标注「当前不支持�
 - **测试同步**：`test_split_contract.py` 的 Mixin 无状态路径、约 40 个测试的旧模块路径/`_func_src` 文件名/fake 包层级（镜像 `core/ strm/ sync/ cd2/ ops/` 子包）已同步更新；`test_state_transition.py::_func_src` 支持按文件名递归查找子包。
 - **验证**：`--noconftest` + `.testhost` stub 下 `tests/v3/rsync115sync` 1013 passed / 32 skipped，仅余 2 个与本次无关的既有 `_api_get_items` 源码断言失败（`page_by_status` / `if ledger is None:`，重构前即存在）。
 - **alpha 规则**：版本字段保持 `1.1.5`，走 `local_plugins` git pull 部署，不发市场；后端改动，无需重建 `dist/`。
+
+---
+
+## 中转清理后删除 qB/TR 对应种子（2027-01-01，v1.2.0）
+
+- **数据**：待删种子存插件台账 SQLite 新表 `torrent_cleanup`（主键 `映射名:hash`，含下载器配置名、种子名、视频条目 JSON、解析状态、尝试次数、最后错误、失败通知标志）；`core/store.py` 在旧台账打开时自动建表。
+- **登记**：入库统一漏斗 `_enqueue_ingest_paths` 成功入队后，按文件绝对路径查宿主整理历史（`app.sdk.queries.list_transfer_history`，`dest` 精确匹配 + 成功状态，取最新一条）得到 hash 与下载器名；下载器文件清单经 `path_mapping` 反向还原后与整理记录 `src` 匹配得到中转库目标路径，视频扩展名沿用 `_strm_video_exts()`。已有已解析记录只合并新文件的 `dest`，不重复拉下载器清单。
+- **存量补登记**：台账 meta 记 `torrent_backfill:<pair>`；每轮清理扫描入口先清除失效映射的标记，再对生效且未标记的映射扫描源目录视频补登记，查询失败不写标记以便重试。
+- **判定与删除**：清理扫描删除源文件后，对所有生效映射的待删记录统一执行一次判定（不受该映射本轮是否有目录可清理影响）：每个视频都有映射到源目录内的目标路径且文件已不存在才调用下载器 `delete_torrents(delete_file=True)`；先查 `get_torrents(ids=[hash])` 区分不存在与查询失败，下载器服务不存在/查询失败记为失败而非完成。
+- **呈现**：事件动作 `torrent_deleted` / `torrent_delete_failed` 进入看板「最近动态」；连续失败只在首次失败写事件并按 `notify` 开关推送一次通知；`Page.vue` 补充对应中文标签。
+- **配置与构建**：映射字段 `delete_torrents`（默认 false），配置页四态说明；重建 `dist/assets/`。
