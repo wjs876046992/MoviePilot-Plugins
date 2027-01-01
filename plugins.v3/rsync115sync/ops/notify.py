@@ -44,6 +44,32 @@ class NotifyMixin:
         else:
             self.post_message(mtype=mtype, title="115网盘上传失败", text=text)
 
+    def _notify_torrent_delete_failed(self, pair: str, torrent_name: str,
+                                      hash_prefix: str, error: str) -> None:
+        """
+        种子删除失败通知（同一记录只在首次失败时调用）。
+
+        `notify` 关闭时静默（状态已落盘，看板「最近动态」可见）。文案为纯文本，
+        不含 Markdown，聊天与看板都能原样显示。
+        """
+        if not self._notify:
+            logger.info(f"[Rsync115Sync] [{pair}] 种子 {hash_prefix} 删除失败"
+                        f"（通知未开启，仅落盘）: {error}")
+            return
+        mtype = self._plugin_mtype()
+        text = (
+            f"🧲 中转清理删除种子失败\n"
+            f"映射：{pair}\n"
+            f"种子：{torrent_name or hash_prefix}（{hash_prefix}）\n"
+            f"原因：{error}\n"
+            f"源文件清理已照常完成，该种子会在下一轮清理扫描自动重试。"
+        )
+        if mtype is None:
+            logger.warning(f"[Rsync115Sync] 宿主 MessageType 不可用，已跳过种子删除失败通知"
+                           f"以免广播：{text.replace(chr(10), ' | ')}")
+        else:
+            self.post_message(mtype=mtype, title="115网盘同步助手", text=text)
+
     @staticmethod
     def _plugin_mtype():
         """

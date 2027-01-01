@@ -1512,6 +1512,8 @@ const EVENT_ACTION_LABELS = {
   dequeue: '离开队列',
   done: '已确认同步完成',
   cleaned: '源文件已清理',
+  torrent_deleted: '种子已删除',
+  torrent_delete_failed: '种子删除失败',
   ignore: '已加入忽略',
 };
 const DEQUEUE_STATUS_LABELS = {
@@ -4370,6 +4372,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-a0e8a0f5"]]);
+const App = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-bd90a117"]]);
 
 export { App as default };

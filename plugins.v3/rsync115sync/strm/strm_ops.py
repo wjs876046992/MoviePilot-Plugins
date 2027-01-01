@@ -53,6 +53,8 @@ def _is_hour_in_window(current_hour: int, start: int, end: int) -> bool:
 
 from ..cd2 import cd2 as _cd2   # noqa: E402
 from . import cleanup as _cleanup   # noqa: E402
+from . import torrent_cleanup as _torrent_cleanup   # noqa: E402
+from . import torrent_host as _torrent_host   # noqa: E402
 from ..core import store as _store_mod   # noqa: E402
 from . import strm as _strm  # noqa: E402
 from . import tree_walk as _tree_walk  # noqa: E402
@@ -895,6 +897,272 @@ class StrmOpsMixin:
         items.sort(key=lambda it: (it.get("pair", ""), it.get("rel_path", "")))
         return items
 
+    def _record_torrent_failure(self, record: Dict[str, Any], error: str) -> None:
+        """
+        记录一次种子删除/解析失败：首次失败写最近动态并按通知开关推送，
+        后续重试失败只累加次数与日志，不重复刷动态与通知。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        key = record.get("key") or ""
+        pair_name = record.get("pair") or ""
+        torrent_hash = record.get("hash") or ""
+        first = not record.get("failed_notified")
+        if first:
+            name = record.get("torrent_name") or torrent_hash[:8]
+            detail = (f"映射 {pair_name} 种子 {name} 删除失败：{error}"
+                      f"（下轮清理自动重试）")
+            ledger.log_event(f"种子:{pair_name}:{torrent_hash[:8]}",
+                             "torrent_delete_failed", detail)
+            notifier = getattr(self, "_notify_torrent_delete_failed", None)
+            if callable(notifier):
+                try:
+                    notifier(pair_name, name, torrent_hash[:8], error)
+                except Exception as e:
+                    logger.warning(
+                        f"[Rsync115Sync] [{pair_name}] 种子删除失败通知发送异常: {e}")
+        ledger.mark_torrent_failure(
+            key, error, notified=True if first else None)
+        logger.warning(f"[Rsync115Sync] [{pair_name}] 种子 {torrent_hash[:8]} "
+                       f"删除失败（保留待下轮重试）: {error}")
+
+    def _process_torrent_cleanup(self, pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """
+        判定并删除已满足条件的待删种子。
+
+        每轮清理扫描对所有生效映射的待删记录统一执行一次，不依赖该映射本轮
+        是否还有目录可扫描（源文件已清空的映射仍会重试删除失败的种子）。
+        单条记录的异常被隔离，不影响同轮其它记录。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return {"deleted": 0, "failed": 0}
+        enabled: Dict[str, Dict[str, Any]] = {}
+        for pair in (getattr(self, "_sync_pairs", None) or pairs or []):
+            # 源目录不可用（未挂载/临时缺失）时不能把「文件都不存在」当成已清理，
+            # 否则会把仍在下载器做种的种子连同数据删掉。
+            if _cleanup.pair_torrent_delete_enabled(pair) and os.path.isdir(_src_root(pair)):
+                enabled[_pair_name(pair)] = pair
+        if not enabled:
+            return {"deleted": 0, "failed": 0}
+
+        video_exts = self._strm_video_exts()
+        deleted = 0
+        failed = 0
+        for record in ledger.list_torrents():
+            pair = enabled.get(record.get("pair") or "")
+            if pair is None:
+                continue
+            key = record["key"]
+            torrent_hash = record.get("hash") or ""
+            try:
+                if not record.get("resolved"):
+                    transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+                    result = _torrent_host.resolve_video_entries(
+                        record.get("downloader") or "", torrent_hash,
+                        transfers, video_exts)
+                    if result["status"] == "absent":
+                        ledger.delete_torrent(key)
+                        continue
+                    if result["status"] == "ok":
+                        ledger.mark_torrent_resolved(
+                            key, result["videos"],
+                            downloader=record.get("downloader"),
+                            torrent_name=result["torrent_name"])
+                        record = ledger.get_torrent(key) or record
+                    else:
+                        self._record_torrent_failure(
+                            record, result.get("error") or "解析种子文件清单失败")
+                        failed += 1
+                        continue
+
+                if any(not v.get("dest") for v in (record.get("videos") or [])):
+                    transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+                    refreshed = _torrent_cleanup.refresh_video_dests(
+                        record.get("videos") or [], transfers)
+                    if refreshed != record.get("videos"):
+                        ledger.upsert_torrent(key, videos=refreshed)
+                        record["videos"] = refreshed
+
+                if not _torrent_cleanup.is_seed_complete(
+                        record, pair.get("src"), os.path.exists):
+                    continue
+                # 删除前用最新整理记录刷新一次目标路径：文件在整理库内改名或重新整理后，
+                # 旧目标路径已不存在但新路径仍在，必须按新路径重新判定。
+                transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+                refreshed = _torrent_cleanup.refresh_video_dests(
+                    record.get("videos") or [], transfers)
+                if refreshed != record.get("videos"):
+                    ledger.upsert_torrent(key, videos=refreshed)
+                    record["videos"] = refreshed
+                    if not _torrent_cleanup.is_seed_complete(
+                            record, pair.get("src"), os.path.exists):
+                        continue
+
+                result = _torrent_host.delete_torrent(
+                    record.get("downloader") or "", torrent_hash)
+                if result["status"] == "deleted":
+                    ledger.delete_torrent(key)
+                    name = record.get("torrent_name") or torrent_hash[:8]
+                    ledger.log_event(
+                        f"种子:{record.get('pair')}:{torrent_hash[:8]}",
+                        "torrent_deleted",
+                        f"映射 {record.get('pair')} 种子 {name} 已删除（含数据）")
+                    logger.info(
+                        f"[Rsync115Sync] [{record.get('pair')}] 🧲 种子 {torrent_hash[:8]}"
+                        f" 的视频已全部清理，已从下载器删除任务与数据")
+                    deleted += 1
+                elif result["status"] == "absent":
+                    ledger.delete_torrent(key)
+                    logger.info(
+                        f"[Rsync115Sync] [{record.get('pair')}] 种子 {torrent_hash[:8]}"
+                        f" 已不在下载器，按完成处理")
+                else:
+                    self._record_torrent_failure(
+                        record, result.get("error") or "删除种子失败")
+                    failed += 1
+            except Exception as e:
+                failed += 1
+                try:
+                    self._record_torrent_failure(record, str(e))
+                except Exception:
+                    pass
+                logger.warning(
+                    f"[Rsync115Sync] [{record.get('pair')}] 处理待删种子 "
+                    f"{torrent_hash[:8]} 异常（已跳过）: {e}")
+        return {"deleted": deleted, "failed": failed}
+
+    def _torrent_backfill_marker(self, pair_name: str) -> str:
+        """存量补登记标记在台账 meta 中的键名。"""
+        return f"torrent_backfill:{pair_name}"
+
+    def _clear_stale_torrent_backfill_markers(self) -> None:
+        """
+        清除不再生效映射的存量补登记标记。
+
+        必须在按清理开关过滤映射与提前返回之前执行：关闭清理后该映射不会进入
+        清理循环，标记若不在这里清除，重新开启时会跳过补登记。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        active = set()
+        for pair in (getattr(self, "_sync_pairs", None) or []):
+            if _cleanup.pair_torrent_delete_enabled(pair):
+                active.add(_pair_name(pair))
+                continue
+            marker = self._torrent_backfill_marker(_pair_name(pair))
+            if ledger.get_meta(marker):
+                ledger.set_meta(marker, "")
+        # 已删除映射遗留的补登记标记也要清掉，避免同名映射重新添加后跳过补登记
+        for key in ledger.meta_keys("torrent_backfill:"):
+            pair_name = key.split(":", 1)[1] if ":" in key else ""
+            if pair_name not in active and ledger.get_meta(key):
+                ledger.set_meta(key, "")
+
+    def _register_torrent_for_file(self, pair: Dict[str, Any],
+                                   abs_path: str) -> bool:
+        """
+        按中转库文件路径查整理历史并登记/更新该映射的待删种子记录。
+
+        已有已解析记录时只合并新文件的整理记录补全目标路径，不重复拉下载器
+        文件清单；未解析记录或首次登记会解析视频清单。查询失败只记日志。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None or not _cleanup.pair_torrent_delete_enabled(pair):
+            return False
+        pair_name = _pair_name(pair)
+        found = _torrent_host.find_hash_for_dest(abs_path)
+        if not found:
+            return False
+        torrent_hash = found["hash"]
+        downloader = found.get("downloader") or ""
+        key = ledger.torrent_key(pair_name, torrent_hash)
+        existing = ledger.get_torrent(key)
+        video_exts = self._strm_video_exts()
+        transfers = _torrent_host.list_transfers_by_hash(torrent_hash)
+
+        if existing:
+            if existing.get("resolved") and existing.get("videos"):
+                refreshed = _torrent_cleanup.refresh_video_dests(
+                    existing["videos"], transfers)
+                if refreshed != existing["videos"] and not ledger.upsert_torrent(key, videos=refreshed):
+                    raise RuntimeError("台账写入失败")
+                return True
+            result = _torrent_host.resolve_video_entries(
+                downloader or existing.get("downloader") or "",
+                torrent_hash, transfers, video_exts)
+            if result["status"] == "absent":
+                ledger.delete_torrent(key)
+                return False
+            if result["status"] == "ok":
+                if not ledger.mark_torrent_resolved(
+                        key, result["videos"],
+                        downloader=downloader or existing.get("downloader"),
+                        torrent_name=result["torrent_name"]):
+                    raise RuntimeError("台账写入失败")
+                return True
+            return False
+
+        result = _torrent_host.resolve_video_entries(
+            downloader, torrent_hash, transfers, video_exts)
+        if result["status"] == "absent":
+            return False
+        if result["status"] == "ok":
+            if not ledger.upsert_torrent(
+                    key, pair=pair_name, torrent_hash=torrent_hash,
+                    downloader=downloader, torrent_name=result["torrent_name"],
+                    videos=result["videos"], resolved=True):
+                raise RuntimeError("台账写入失败")
+            return True
+        if not ledger.upsert_torrent(
+                key, pair=pair_name, torrent_hash=torrent_hash,
+                downloader=downloader, resolved=False,
+                last_error=result.get("error") or ""):
+            raise RuntimeError("台账写入失败")
+        return True
+
+    def _backfill_torrents_for_pairs(self, pairs: List[Dict[str, Any]]) -> None:
+        """
+        对刚开启删种子开关的映射补登记中转目录里尚未清理的存量文件。
+
+        每个映射按台账标记只补一次；有文件查询失败时不写标记，下一轮重试。
+        """
+        ledger = getattr(self, "_ledger", None)
+        if ledger is None:
+            return
+        video_exts = self._strm_video_exts()
+        excluded = _excluded_dir_names(
+            getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
+        for pair in pairs or []:
+            if not _cleanup.pair_torrent_delete_enabled(pair):
+                continue
+            pair_name = _pair_name(pair)
+            marker = self._torrent_backfill_marker(pair_name)
+            if ledger.get_meta(marker) == "1":
+                continue
+            src_root = _src_root(pair)
+            if not src_root or not os.path.isdir(src_root):
+                continue
+            had_error = False
+            for dirpath, dirnames, filenames in os.walk(src_root):
+                dirnames[:] = [d for d in dirnames if d not in excluded]
+                for fname in filenames:
+                    ext = os.path.splitext(fname)[1].lstrip(".").lower()
+                    if not ext or ext not in video_exts:
+                        continue
+                    try:
+                        self._register_torrent_for_file(
+                            pair, os.path.join(dirpath, fname))
+                    except Exception as e:
+                        had_error = True
+                        logger.warning(
+                            f"[Rsync115Sync] [{pair_name}] 存量补登记失败"
+                            f"（{fname}）: {e}")
+            if not had_error:
+                ledger.set_meta(marker, "1")
+
     def _cleanup_verified_sources(self, now_ts: Optional[float] = None) -> Dict[str, Any]:
         """
         删除已确认上传成功的源文件与空目录（映射级开关）。
@@ -904,6 +1172,7 @@ class StrmOpsMixin:
         retry operation holds the execution lock. 只读 strm_dir，绝不触碰 dest。
         """
         now_ts = time.time() if now_ts is None else float(now_ts)
+        self._clear_stale_torrent_backfill_markers()
         pairs = [
             p for p in (getattr(self, "_sync_pairs", None) or [])
             if _cleanup.pair_cleanup_enabled(p)
@@ -942,6 +1211,12 @@ class StrmOpsMixin:
         excluded = _excluded_dir_names(
             getattr(self, "_exclude_patterns", self.DEFAULT_EXCLUDE_PATTERNS))
         all_pairs = getattr(self, "_sync_pairs", None) or pairs
+        # 存量补登记在删除源文件之前执行：刚开启开关时仍在中转目录的文件
+        # 需要先登记，本轮随后清理掉它们时种子才可被判定删除。
+        try:
+            self._backfill_torrents_for_pairs(pairs)
+        except Exception as e:
+            logger.warning(f"[Rsync115Sync] 存量删种子补登记异常（已忽略）: {e}")
 
         for pair in pairs:
             if not _src_root(pair) or not (pair.get("strm_dir") or "").strip() \
@@ -1028,6 +1303,13 @@ class StrmOpsMixin:
                     f"，跳过 {len(plan['skipped'])} 个目录"
                     f"{f'（{detail}）' if detail else ''}"
                 )
+
+        # 待删种子判定与删除：在文件删除阶段之后对所有生效映射统一执行一次，
+        # 不依赖本轮是否还有目录可清理（源文件已删空后仍需重试删除失败的种子）。
+        try:
+            self._process_torrent_cleanup(pairs)
+        except Exception as e:
+            logger.warning(f"[Rsync115Sync] 待删种子判定异常（已忽略）: {e}")
 
         return {"checked": total_checked, "deleted": total_deleted,
                 "skipped": total_skipped}

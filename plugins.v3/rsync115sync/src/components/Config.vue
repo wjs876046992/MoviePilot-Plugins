@@ -11,7 +11,7 @@
         <div>
           <v-card-title class="text-subtitle-1 font-weight-bold pa-0 d-flex align-center">
             115 网盘同步配置
-            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.1.5</v-chip>
+            <v-chip size="x-small" color="primary" variant="tonal" class="ml-2 font-weight-bold">v1.2.0</v-chip>
           </v-card-title>
           <div class="header-subtitle text-caption text-medium-emphasis">按场景选好目录就能跑；高级参数在下方「详细设置」按需展开</div>
         </div>
@@ -156,6 +156,23 @@
                           </div>
                         </v-col>
                         <v-col cols="12">
+                          <v-checkbox v-model="pair.delete_torrents" label="同时删除 qb/tr 对应种子" density="compact" hide-details color="primary"></v-checkbox>
+                          <div v-if="!pair.delete_torrents" class="text-caption text-medium-emphasis mt-1">
+                            关闭时不检查也不删除 qBittorrent / Transmission 里的对应种子。
+                          </div>
+                          <div v-else-if="!pair.cleanup_source" class="text-caption text-warning d-flex align-center mt-1">
+                            <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                            <span>已开启，但未开启「确认成功后删除源文件」，不会删除种子。</span>
+                          </div>
+                          <div v-else-if="!(pair.strm_dir || '').trim()" class="text-caption text-warning d-flex align-center mt-1">
+                            <v-icon size="14" color="warning" class="mr-1">mdi-alert-outline</v-icon>
+                            <span>已开启，但未配置 strm 目录，不会删除种子。</span>
+                          </div>
+                          <div v-else class="text-caption text-medium-emphasis mt-1">
+                            已启用：中转目录里该种子的全部视频都清理完后，按整理历史删除下载器任务并删除数据；失败会在下一轮清理自动重试。
+                          </div>
+                        </v-col>
+                        <v-col cols="12">
                           <v-checkbox v-model="pair.copy_sidecars" label="复制刮削伴生文件到 strm 目录" density="compact" hide-details color="primary"></v-checkbox>
                           <div v-if="!pair.copy_sidecars" class="text-caption text-medium-emphasis mt-1">
                             关闭时不会复制刮削产生的图片、nfo 与字幕到 strm 目录。
@@ -188,6 +205,9 @@
                   </v-col>
                   <v-col v-if="!isPairExpanded(pair) && ((pair.cleanup_source && !(pair.strm_dir || '').trim()) || (pair.copy_sidecars && !(pair.strm_dir || '').trim()))" cols="12">
                     <div class="text-caption text-warning">注意：已开启清理或伴生复制但未配置 strm 目录，请在「更多映射设置」中补填。</div>
+                  </v-col>
+                  <v-col v-if="!isPairExpanded(pair) && pair.delete_torrents && (!pair.cleanup_source || !(pair.strm_dir || '').trim())" cols="12">
+                    <div class="text-caption text-warning">注意：已开启删除种子但未开启清理或未配置 strm 目录，请在「更多映射设置」中调整。</div>
                   </v-col>
                 </v-row>
               </div>
@@ -1076,6 +1096,7 @@ function addPair() {
     pan_dir: '',
     all_ext: false,
     cleanup_source: false,
+    delete_torrents: false,
     copy_sidecars: false,
   })
   // 新增后自动切到新映射（Tab 与内容同步）

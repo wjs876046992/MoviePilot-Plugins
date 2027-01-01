@@ -2,11 +2,11 @@ const currentImports = {};
       const exportSet = new Set(['Module', '__esModule', 'default', '_export_sfc']);
       let moduleMap = {
 "./Page":()=>{
-      dynamicLoadingCss(["__federation_expose_Page-CCT8cB4W.css","healthDisplay-B33Pe3jT.css"], false, './Page');
-      return __federation_import('./__federation_expose_Page-Cg7zmFjS.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
+      dynamicLoadingCss(["__federation_expose_Page-C7fVlGR8.css","healthDisplay-B33Pe3jT.css"], false, './Page');
+      return __federation_import('./__federation_expose_Page-CM0KcZc1.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
 "./Config":()=>{
-      dynamicLoadingCss(["__federation_expose_Config-D71a_5IN.css","healthDisplay-B33Pe3jT.css"], false, './Config');
-      return __federation_import('./__federation_expose_Config-BxidJ2St.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_Config-CqPaOn91.css","healthDisplay-B33Pe3jT.css"], false, './Config');
+      return __federation_import('./__federation_expose_Config-BMqMaXd6.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;
